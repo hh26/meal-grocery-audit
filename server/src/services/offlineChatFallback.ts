@@ -1,0 +1,331 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { ChatAction, ChatMutatedFlags, PantryStatus } from '../types.js';
+import {
+  createToolExecutionContext,
+  normalizeDayOfWeek,
+  normalizeMealType,
+} from './chatToolExecutor.js';
+import { generateMealPlan } from './mealPlanService.js';
+import { generatePrepTasks } from './prepService.js';
+import { syncChecklistFromPlanAndPantry } from './shopSyncService.js';
+
+export interface OfflineFallbackResult {
+  text: string;
+  actions: ChatAction[];
+  mutated: ChatMutatedFlags;
+}
+
+const QTY_PREFIX_RE =
+  /^(\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|l|litre|litres|ml|pc|pcs|pack|packs|bunch|bunches|dozen|katori|tbsp|tsp))\s+(.+)$/i;
+
+function parseIngredientList(rawText: string): Array<{ name: string; quantity_label: string }> {
+  const cleaned = rawText
+    .replace(/\b(?:from|in|into|on|to)\s+(?:the\s+|my\s+)?(?:pantry|fridge|kitchen|checklist|shopping\s+list|list)\b.*$/i, '')
+    .replace(/\b(?:left|remaining|today|yesterday)\b\.?$/i, '')
+    .replace(/[.!?]+$/, '')
+    .trim();
+
+  const parts = cleaned
+    .split(/\s*,\s*|\s+and\s+|\s*&\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  return parts.map((part) => {
+    const qtyMatch = part.match(QTY_PREFIX_RE);
+    if (qtyMatch) {
+      return {
+        quantity_label: qtyMatch[1].trim(),
+        name: qtyMatch[2].trim(),
+      };
+    }
+    return { name: part, quantity_label: '' };
+  });
+}
+
+export function runOfflineChatFallback(
+  db: DatabaseSync,
+  message: string
+): OfflineFallbackResult {
+  const trimmed = message.trim();
+  const ctx = createToolExecutionContext(db);
+
+  // 1. Masala Dabba preset
+  if (/stock(?:ed)?\s+(?:my\s+)?masala\s*dabba|masala\s*dabba\s*(?:full|preset)/i.test(trimmed)) {
+    const res = ctx.executeTool('stock_masala_dabba', {}) as { updatedCount: number };
+    return {
+      text: `Done! Marked all 14 core Masala Dabba staples as Plenty (${res.updatedCount} updated). Your Cook Now suggestions are refreshed.`,
+      actions: ctx.actions,
+      mutated: ctx.mutated,
+    };
+  }
+
+  // 2. Meal plan swap: "swap Tue dinner to Dal Tadka"
+  const swapMatch = trimmed.match(
+    /(?:swap|change|set|replace|update)\s+(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+(breakfast|lunch|dinner)\s+(?:to|with|for|as)\s+(.+)/i
+  );
+  if (swapMatch) {
+    const day = normalizeDayOfWeek(swapMatch[1]);
+    const meal = normalizeMealType(swapMatch[2]);
+    const recipeTitle = swapMatch[3].replace(/[.!?]+$/, '').trim();
+    if (day && meal && recipeTitle) {
+      const res = ctx.executeTool('swap_meal_plan_slot', {
+        day_of_week: day,
+        meal_type: meal,
+        recipe_title: recipeTitle,
+      }) as { slot?: { recipe?: { title: string } | null; custom_title?: string | null } };
+      const finalTitle = res.slot?.recipe?.title ?? res.slot?.custom_title ?? recipeTitle;
+      return {
+        text: `Updated ${day} ${meal} to **${finalTitle}** in your weekly meal plan.`,
+        actions: ctx.actions,
+        mutated: ctx.mutated,
+      };
+    }
+  }
+
+  // 3. Generate meal plan / prep / checklist sync commands
+  if (/(?:generate|build|create|refresh)\s+(?:my\s+)?(?:weekly\s+)?meal\s*plan|plan\s+my\s+week/i.test(trimmed)) {
+    const slots = generateMealPlan(db, { respectLocked: true });
+    const filled = slots.filter((s) => s.recipe_id !== null).length;
+    ctx.mutated.mealPlan = true;
+    ctx.actions.push({
+      tool: 'generate_meal_plan',
+      summary: `Generated weekly meal plan (${filled} meal slots filled)`,
+    });
+    return {
+      text: `Generated your weekly meal plan with ${filled} meals tailored to your kitchen profile and pantry stock.`,
+      actions: ctx.actions,
+      mutated: ctx.mutated,
+    };
+  }
+
+  if (/(?:generate|build|refresh)\s+(?:my\s+)?(?:meal\s+)?prep\s*(?:tasks|plan)?/i.test(trimmed)) {
+    const tasks = generatePrepTasks(db);
+    ctx.mutated.prep = true;
+    ctx.actions.push({
+      tool: 'generate_prep_tasks',
+      summary: `Generated ${tasks.length} Indian batch prep tasks`,
+    });
+    return {
+      text: `Created ${tasks.length} Indian batch prep tasks: ${tasks
+        .slice(0, 3)
+        .map((t) => t.title)
+        .join(', ')}.`,
+      actions: ctx.actions,
+      mutated: ctx.mutated,
+    };
+  }
+
+  if (/sync\s+(?:my\s+)?(?:shopping\s+)?(?:list|checklist)/i.test(trimmed)) {
+    const res = syncChecklistFromPlanAndPantry(db);
+    ctx.mutated.checklist = true;
+    ctx.actions.push({
+      tool: 'sync_checklist',
+      summary: `Synced checklist (+${res.addedCount} items, ${res.totals.totalCount} total)`,
+    });
+    return {
+      text: `Synced your Indian Shops checklist (+${res.addedCount} missing/low items added, ${res.totals.totalCount} total items, approx. ₹${res.totals.totalInr}).`,
+      actions: ctx.actions,
+      mutated: ctx.mutated,
+    };
+  }
+
+  // 4. Add to checklist: "add 1L milk and bhindi to list"
+  const checklistMatch =
+    trimmed.match(
+      /^(?:please\s+)?(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping\s+)?(?:list|checklist)\b/i
+    ) ?? trimmed.match(/^(?:need\s+to\s+buy|to\s+buy)\s+(.+)/i);
+
+  if (checklistMatch) {
+    const parsed = parseIngredientList(checklistMatch[1]);
+    if (parsed.length > 0) {
+      const res = ctx.executeTool('add_to_checklist', {
+        items: parsed.map((p) => ({
+          ingredient_name: p.name,
+          ...(p.quantity_label ? { pack_label: p.quantity_label } : {}),
+        })),
+      }) as { added: Array<{ ingredient_name: string; pack_label: string; shop_bucket: string }> };
+
+      return {
+        text: `Added to your shopping checklist: ${res.added
+          .map((i) => `${i.ingredient_name} (${i.pack_label} · ${i.shop_bucket})`)
+          .join(', ')}.`,
+        actions: ctx.actions,
+        mutated: ctx.mutated,
+      };
+    }
+  }
+
+  // 5. Out / Low pantry updates
+  const outMatch = trimmed.match(
+    /(?:we(?:'re|\s+are)\s+|i(?:'m|\s+am)\s+|ran\s+|just\s+ran\s+)?(?:out\s+of|finished|no\s+more)\s+(.+)/i
+  );
+  const lowMatch = trimmed.match(
+    /(?:running\s+low\s+(?:on|of)|low\s+(?:on|of)|almost\s+out\s+of)\s+(.+)/i
+  );
+
+  if (outMatch || lowMatch) {
+    const targetStatus: PantryStatus = outMatch ? 'out' : 'low';
+    const rawList = (outMatch?.[1] ?? lowMatch?.[1]) || '';
+    const parsed = parseIngredientList(rawList);
+    if (parsed.length > 0) {
+      const res = ctx.executeTool('update_pantry_items', {
+        items: parsed.map((p) => ({
+          name: p.name,
+          status: targetStatus,
+          ...(p.quantity_label ? { quantity_label: p.quantity_label } : {}),
+        })),
+      }) as { updated: Array<{ name: string; status: string }> };
+
+      return {
+        text: `Updated pantry to **${targetStatus}**: ${res.updated
+          .map((u) => u.name)
+          .join(', ')}.`,
+        actions: ctx.actions,
+        mutated: ctx.mutated,
+      };
+    }
+  }
+
+  // 6. Bought / Restocked pantry updates: "I bought 250g paneer, 1kg tomato and dhania"
+  const boughtMatch = trimmed.match(
+    /^(?:i\s+)?(?:just\s+)?(?:bought|got|restocked|purchased|picked\s+up)\s+(.+)/i
+  );
+  if (boughtMatch) {
+    const parsed = parseIngredientList(boughtMatch[1]);
+    if (parsed.length > 0) {
+      const res = ctx.executeTool('update_pantry_items', {
+        items: parsed.map((p) => ({
+          name: p.name,
+          status: 'plenty',
+          ...(p.quantity_label ? { quantity_label: p.quantity_label } : {}),
+        })),
+      }) as { updated: Array<{ name: string; quantity_label: string }> };
+
+      return {
+        text: `Restocked in your pantry as **plenty**: ${res.updated
+          .map((u) => (u.quantity_label ? `${u.name} (${u.quantity_label})` : u.name))
+          .join(', ')}.`,
+        actions: ctx.actions,
+        mutated: ctx.mutated,
+      };
+    }
+  }
+
+  // 7. Create custom recipe
+  const customRecipeMatch = trimmed.match(/create\s+(?:a\s+)?recipe\s+(?:for\s+)?(.+)/i);
+  if (customRecipeMatch) {
+    const title = customRecipeMatch[1].replace(/[.!?]+$/, '').trim();
+    const res = ctx.executeTool('create_custom_recipe', {
+      title,
+      cuisine: 'North Indian',
+      ingredients: [
+        { name: 'Pyaz (Red Onion)', amount: 1, unit: 'medium' },
+        { name: 'Tamatar (Tomato)', amount: 1, unit: 'medium' },
+        { name: 'Jeera (Cumin Seeds)', amount: 1, unit: 'tsp' },
+      ],
+      steps: [
+        { order: 1, instruction: `Prep and temper spices for ${title}.`, timerSeconds: 180, timerLabel: 'Temper spices' },
+        { order: 2, instruction: `Simmer and serve ${title} hot.`, timerSeconds: 300, timerLabel: 'Simmer dish' },
+      ],
+    }) as { recipe: { id: number; title: string } };
+    return {
+      text: `Created custom recipe **${res.recipe.title}** and saved it to your recipe collection.`,
+      actions: ctx.actions,
+      mutated: ctx.mutated,
+    };
+  }
+
+  // 8. Recipe suggestion queries
+  if (
+    /cook|make|recipe|dish|dinner|lunch|breakfast|protein|quick|min|what\s+can\s+i/i.test(
+      trimmed
+    )
+  ) {
+    const timeMatch = trimmed.match(/(\d+)\s*(?:min|mins|minute|minutes)/i);
+    const maxMinutes = timeMatch ? Number(timeMatch[1]) : undefined;
+    const mealType = /breakfast/i.test(trimmed)
+      ? 'breakfast'
+      : /lunch/i.test(trimmed)
+        ? 'lunch'
+        : /dinner/i.test(trimmed)
+          ? 'dinner'
+          : undefined;
+    const isHighProtein = /high[\s-]*protein|protein/i.test(trimmed);
+
+    const withMatch = trimmed.match(/(?:with|using|have)\s+(.+?)[?.!]*$/i);
+    let ingredientQuery: string | undefined;
+    if (withMatch && !/right now|today|tonight|in my pantry/i.test(withMatch[1])) {
+      const firstIng = parseIngredientList(withMatch[1])[0]?.name;
+      if (firstIng) ingredientQuery = firstIng;
+    }
+
+    const res = ctx.executeTool('suggest_dishes_from_pantry', {
+      filter: ingredientQuery || maxMinutes || mealType ? 'all' : 'ready',
+      maxMinutes,
+      mealType,
+      ingredient: ingredientQuery,
+    }) as {
+      suggestions: Array<{
+        id: number;
+        title: string;
+        totalMinutes: number;
+        protein_grams: number;
+        canCookNow: boolean;
+        matchPercent: number;
+      }>;
+    };
+
+    let list = res.suggestions;
+    if (isHighProtein) {
+      list = [...list].sort((a, b) => b.protein_grams - a.protein_grams);
+    }
+
+    if (list.length === 0) {
+      const fallbackRes = ctx.executeTool('suggest_dishes_from_pantry', { filter: 'all' }) as {
+        suggestions: typeof list;
+      };
+      list = fallbackRes.suggestions;
+    }
+
+    const formatted = list
+      .slice(0, 4)
+      .map(
+        (r) =>
+          `• **${r.title}** (${r.totalMinutes} min · ${r.protein_grams}g protein · ${
+            r.canCookNow ? 'Ready now' : `${r.matchPercent}% match`
+          })`
+      )
+      .join('\n');
+
+    return {
+      text: `Here are the best matches from your kitchen right now:\n${formatted}`,
+      actions: ctx.actions,
+      mutated: ctx.mutated,
+    };
+  }
+
+  // 9. Default snapshot response
+  const snap = ctx.executeTool('get_kitchen_snapshot', {}) as {
+    pantrySummary: { plenty: number; low: number; useSoon: number };
+    useSoonItems: string[];
+    readyRecipes: Array<{ title: string }>;
+  };
+
+  const useSoonNote =
+    snap.useSoonItems.length > 0
+      ? ` Use-soon perishables: ${snap.useSoonItems.join(', ')}.`
+      : '';
+  const readyNote =
+    snap.readyRecipes.length > 0
+      ? ` Ready to cook now: ${snap.readyRecipes
+          .slice(0, 3)
+          .map((r) => r.title)
+          .join(', ')}.`
+      : '';
+
+  return {
+    text: `You have ${snap.pantrySummary.plenty} plenty and ${snap.pantrySummary.low} low pantry items.${useSoonNote}${readyNote} Try asking: "I bought 250g paneer", "out of dahi", "add 1L milk to list", or "swap Tue dinner to Dal Tadka".`,
+    actions: ctx.actions,
+    mutated: ctx.mutated,
+  };
+}

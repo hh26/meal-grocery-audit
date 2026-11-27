@@ -1,0 +1,1136 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Sparkles, X } from 'lucide-react';
+import { AddRecipeModal } from './components/AddRecipeModal';
+import {
+  BulkUploadModal,
+  type BulkUploadMode,
+} from './components/BulkUploadModal';
+import { ChatCopilotPanel } from './components/ChatCopilotPanel';
+import { CookModeModal } from './components/CookModeModal';
+import { LayoutShell, type ActiveTab } from './components/LayoutShell';
+import { OnboardingWizard } from './components/OnboardingWizard';
+import { RecipePreviewDrawer } from './components/RecipePreviewDrawer';
+import { SettingsModal } from './components/SettingsModal';
+import {
+  ChecklistPage,
+  type ChecklistBucketFilter,
+} from './pages/ChecklistPage';
+import {
+  CookNowPage,
+  type CookFilterKey,
+} from './pages/CookNowPage';
+import { MealPlanPage } from './pages/MealPlanPage';
+import {
+  PantryPage,
+  type PantryStatusFilter,
+} from './pages/PantryPage';
+import { PrepPage } from './pages/PrepPage';
+import { ApiError, api } from './lib/api';
+import {
+  enqueueOfflineMutation,
+  loadOfflineQueue,
+  saveOfflineQueue,
+  type OfflineMutation,
+} from './lib/offlineQueue';
+import type {
+  AddChecklistItemInput,
+  ChatMessage,
+  ChatMode,
+  ChecklistResponse,
+  DayOfWeek,
+  KitchenProfile,
+  MarkRecipeCookedInput,
+  MealPlanSlotWithRecipe,
+  MealType,
+  PantryCategory,
+  PantryItem,
+  PantrySummary,
+  PatchPantryInput,
+  PrepTask,
+  RecipeIngredient,
+  RecipeSuggestion,
+  SettingsStatus,
+  ShopLabels,
+  UpdateChecklistItemInput,
+  UpdateKitchenProfileInput,
+  UpdateMealPlanSlotInput,
+  UpsertPantryInput,
+} from './types/api';
+import {
+  loadCachedShopLabels,
+  normalizeShopLabels,
+  saveCachedShopLabels,
+} from './utils/shopLabels';
+
+const EMPTY_SUMMARY: PantrySummary = {
+  total: 0,
+  plenty: 0,
+  low: 0,
+  out: 0,
+  useSoon: 0,
+};
+
+const EMPTY_CHECKLIST: ChecklistResponse = {
+  items: [],
+  totals: {
+    totalInr: 0,
+    remainingInr: 0,
+    totalCount: 0,
+    checkedCount: 0,
+    byBucket: {},
+  },
+};
+
+const DEFAULT_PROFILE: KitchenProfile = {
+  id: 1,
+  servings: 2,
+  cooking_days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+  priorities: ['Quick prep', 'High protein'],
+  appliances: ['Gas Stove', 'Pressure Cooker', 'Kadai / Tawa', 'Mixie'],
+  dietary: ['Vegetarian'],
+  dislikes: [],
+  cuisines: ['North Indian', 'South Indian'],
+  onboarding_completed: false,
+  updated_at: '',
+};
+
+const DEFAULT_SETTINGS_STATUS: SettingsStatus = {
+  hasGeminiKey: false,
+  source: 'none',
+  model: 'gemini-4-hydrogen',
+};
+
+function computeSummary(items: PantryItem[]): PantrySummary {
+  let plenty = 0;
+  let low = 0;
+  let out = 0;
+  let useSoon = 0;
+  for (const item of items) {
+    if (item.status === 'plenty') plenty += 1;
+    else if (item.status === 'low') low += 1;
+    else if (item.status === 'out') out += 1;
+    if (Boolean(item.use_soon)) useSoon += 1;
+  }
+  return { total: items.length, plenty, low, out, useSoon };
+}
+
+function mapFilterToApi(
+  key: CookFilterKey,
+): { filter: 'all' | 'ready' | 'almost'; maxMinutes?: number } {
+  if (key === 'ready') return { filter: 'ready' };
+  if (key === 'almost') return { filter: 'almost' };
+  if (key === 'under20') return { filter: 'all', maxMinutes: 20 };
+  return { filter: 'all' };
+}
+
+const VALID_CATEGORIES: ReadonlySet<PantryCategory> = new Set([
+  'Sabzi & Herbs',
+  'Kirana & Grains',
+  'Dairy & Paneer',
+  'Masala Dabba & Oils',
+  'Proteins',
+]);
+
+function coerceCategory(raw: string): PantryCategory {
+  return VALID_CATEGORIES.has(raw as PantryCategory)
+    ? (raw as PantryCategory)
+    : 'Kirana & Grains';
+}
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('cook-now');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [apiConnected, setApiConnected] = useState<boolean | null>(null);
+
+  // Pantry state
+  const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
+  const [summary, setSummary] = useState<PantrySummary>(EMPTY_SUMMARY);
+  const [pantryLoading, setPantryLoading] = useState(true);
+  const [pantryError, setPantryError] = useState<string | null>(null);
+  const [pantryCategory, setPantryCategory] = useState<'All' | PantryCategory>('All');
+  const [pantryStatus, setPantryStatus] = useState<PantryStatusFilter>('all');
+
+  // Cook Now state
+  const [suggestions, setSuggestions] = useState<RecipeSuggestion[]>([]);
+  const [allRecipes, setAllRecipes] = useState<RecipeSuggestion[]>([]);
+  const [recipesLoading, setRecipesLoading] = useState(true);
+  const [recipesError, setRecipesError] = useState<string | null>(null);
+  const [cookFilter, setCookFilter] = useState<CookFilterKey>('all');
+  const [cookCuisine, setCookCuisine] = useState<string>('All');
+  const [selectedRecipe, setSelectedRecipe] = useState<RecipeSuggestion | null>(null);
+  const [selectedRecipeLoading, setSelectedRecipeLoading] = useState(false);
+
+  // V2 Profile, Onboarding Wizard & Meal Plan state
+  const [profile, setProfile] = useState<KitchenProfile>(DEFAULT_PROFILE);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardBannerDismissed, setWizardBannerDismissed] = useState(false);
+  const [mealPlanSlots, setMealPlanSlots] = useState<MealPlanSlotWithRecipe[]>([]);
+  const [mealPlanLoading, setMealPlanLoading] = useState(true);
+  const [mealPlanError, setMealPlanError] = useState<string | null>(null);
+
+  // V3 Checklist state
+  const [checklistData, setChecklistData] = useState<ChecklistResponse>(EMPTY_CHECKLIST);
+  const [checklistLoading, setChecklistLoading] = useState(true);
+  const [checklistError, setChecklistError] = useState<string | null>(null);
+  const [checklistBucket, setChecklistBucket] =
+    useState<ChecklistBucketFilter>('All Shops');
+
+  // V4 Meal Prep & Cook Mode state
+  const [prepTasks, setPrepTasks] = useState<PrepTask[]>([]);
+  const [prepLoading, setPrepLoading] = useState(true);
+  const [prepError, setPrepError] = useState<string | null>(null);
+  const [cookModeRecipe, setCookModeRecipe] = useState<RecipeSuggestion | null>(null);
+
+  // V5 AI Co-pilot, Settings & Custom Shop Names state
+  const [copilotOpen, setCopilotOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : false,
+  );
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatMode, setChatMode] = useState<ChatMode>('offline');
+  const [chatLoading, setChatLoading] = useState(true);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsStatus, setSettingsStatus] = useState<SettingsStatus>(
+    DEFAULT_SETTINGS_STATUS,
+  );
+  const [shopLabels, setShopLabels] = useState<ShopLabels>(() =>
+    loadCachedShopLabels(),
+  );
+
+  // Add / Edit Recipe & Bulk Upload modal state
+  const [addRecipeOpen, setAddRecipeOpen] = useState(false);
+  const [editingRecipe, setEditingRecipe] = useState<RecipeSuggestion | null>(null);
+  const [bulkUploadTab, setBulkUploadTab] = useState<BulkUploadMode | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineMutation[]>(() =>
+    loadOfflineQueue(),
+  );
+
+  const checkHealth = useCallback(async () => {
+    try {
+      const res = await api.getHealth();
+      setApiConnected(Boolean(res.ok));
+    } catch {
+      setApiConnected(false);
+    }
+  }, []);
+
+  const refreshPantry = useCallback(async () => {
+    setPantryLoading(true);
+    try {
+      const res = await api.getPantry();
+      setPantryItems(res.items);
+      setSummary(res.summary);
+      setPantryError(null);
+      setApiConnected(true);
+    } catch (err) {
+      setPantryError(
+        err instanceof Error ? err.message : 'Failed to load pantry items.',
+      );
+      setApiConnected(false);
+    } finally {
+      setPantryLoading(false);
+    }
+  }, []);
+
+  const refreshAllRecipes = useCallback(async () => {
+    try {
+      const res = await api.getRecipeSuggestions({ filter: 'all' });
+      setAllRecipes(res.suggestions);
+    } catch {
+      // Handled by main suggestions / meal plan error states
+    }
+  }, []);
+
+  const refreshSuggestions = useCallback(async () => {
+    setRecipesLoading(true);
+    try {
+      const { filter, maxMinutes } = mapFilterToApi(cookFilter);
+      const res = await api.getRecipeSuggestions({
+        filter,
+        maxMinutes,
+        cuisine: cookCuisine,
+        search: activeTab === 'cook-now' ? searchQuery : undefined,
+      });
+      setSuggestions(res.suggestions);
+      setRecipesError(null);
+      setApiConnected(true);
+    } catch (err) {
+      setRecipesError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to load recipe suggestions.',
+      );
+      setApiConnected(false);
+    } finally {
+      setRecipesLoading(false);
+    }
+  }, [cookFilter, cookCuisine, searchQuery, activeTab]);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const res = await api.getProfile();
+      setProfile(res.profile);
+      setProfileLoaded(true);
+    } catch {
+      // Keep default profile until API is available
+    }
+  }, []);
+
+  const refreshMealPlan = useCallback(async () => {
+    setMealPlanLoading(true);
+    try {
+      const res = await api.getMealPlan();
+      setMealPlanSlots(res.slots);
+      setMealPlanError(null);
+    } catch (err) {
+      setMealPlanError(
+        err instanceof Error ? err.message : 'Failed to load weekly meal plan.',
+      );
+    } finally {
+      setMealPlanLoading(false);
+    }
+  }, []);
+
+  const refreshChecklist = useCallback(async () => {
+    setChecklistLoading(true);
+    try {
+      const res = await api.getChecklist();
+      setChecklistData(res);
+      setChecklistError(null);
+    } catch (err) {
+      setChecklistError(
+        err instanceof Error ? err.message : 'Failed to load shopping checklist.',
+      );
+    } finally {
+      setChecklistLoading(false);
+    }
+  }, []);
+
+  const refreshPrepTasks = useCallback(async () => {
+    setPrepLoading(true);
+    try {
+      const res = await api.getPrepTasks();
+      setPrepTasks(res.tasks);
+      setPrepError(null);
+    } catch (err) {
+      setPrepError(
+        err instanceof Error ? err.message : 'Failed to load meal prep tasks.',
+      );
+    } finally {
+      setPrepLoading(false);
+    }
+  }, []);
+
+  const refreshChatHistory = useCallback(async () => {
+    setChatLoading(true);
+    try {
+      const res = await api.getChatHistory();
+      setChatMessages(res.messages);
+      setChatMode(res.mode);
+      setChatError(null);
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : 'Failed to load AI Co-pilot history.',
+      );
+    } finally {
+      setChatLoading(false);
+    }
+  }, []);
+
+  const refreshSettingsStatus = useCallback(async () => {
+    try {
+      const res = await api.getSettingsStatus();
+      setSettingsStatus(res);
+      if (res.shopLabels) {
+        const normalized = normalizeShopLabels(res.shopLabels);
+        setShopLabels(normalized);
+        saveCachedShopLabels(normalized);
+      }
+    } catch {
+      // Keep defaults if settings endpoint unavailable
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkHealth();
+    void refreshPantry();
+    void refreshProfile();
+    void refreshMealPlan();
+    void refreshAllRecipes();
+    void refreshChecklist();
+    void refreshPrepTasks();
+    void refreshChatHistory();
+    void refreshSettingsStatus();
+  }, [
+    checkHealth,
+    refreshPantry,
+    refreshProfile,
+    refreshMealPlan,
+    refreshAllRecipes,
+    refreshChecklist,
+    refreshPrepTasks,
+    refreshChatHistory,
+    refreshSettingsStatus,
+  ]);
+
+  useEffect(() => {
+    void refreshSuggestions();
+  }, [refreshSuggestions]);
+
+  async function syncAfterPantryChange() {
+    await Promise.all([
+      refreshPantry(),
+      refreshSuggestions(),
+      refreshAllRecipes(),
+      refreshMealPlan(),
+    ]);
+  }
+
+  async function handleSelectRecipe(recipe: RecipeSuggestion) {
+    setSelectedRecipe(recipe);
+    setSelectedRecipeLoading(true);
+    try {
+      const res = await api.getRecipeById(recipe.id);
+      setSelectedRecipe(res.recipe);
+    } catch {
+      // Keep already-loaded suggestion data
+    } finally {
+      setSelectedRecipeLoading(false);
+    }
+  }
+
+  async function handleStartCookMode(recipe: RecipeSuggestion) {
+    setSelectedRecipe(null);
+    setCookModeRecipe(recipe);
+    try {
+      const res = await api.getRecipeById(recipe.id);
+      setCookModeRecipe(res.recipe);
+    } catch {
+      // Keep passed recipe data if fetch fails
+    }
+  }
+
+  async function handleFinishCook(
+    recipeId: number,
+    payload: MarkRecipeCookedInput,
+  ) {
+    await api.markRecipeCooked(recipeId, payload);
+    await syncAfterPantryChange();
+  }
+
+  async function handleUpsertPantryItem(input: UpsertPantryInput) {
+    const res = await api.upsertPantryItem(input);
+    setPantryItems((prev) => {
+      const idx = prev.findIndex((i) => i.id === res.item.id);
+      const next =
+        idx >= 0
+          ? prev.map((i) => (i.id === res.item.id ? res.item : i))
+          : [res.item, ...prev];
+      setSummary(computeSummary(next));
+      return next;
+    });
+    await syncAfterPantryChange();
+  }
+
+  async function handleUpdatePantryItem(id: number, patch: PatchPantryInput) {
+    setPantryItems((prev) => {
+      const next = prev.map((item) => {
+        if (item.id !== id) return item;
+        return {
+          ...item,
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+          ...(patch.quantity_label !== undefined
+            ? { quantity_label: patch.quantity_label }
+            : {}),
+          ...(patch.use_soon !== undefined
+            ? { use_soon: patch.use_soon ? 1 : 0 }
+            : {}),
+        };
+      });
+      setSummary(computeSummary(next));
+      return next;
+    });
+
+    try {
+      await api.updatePantryItem(id, patch);
+      await syncAfterPantryChange();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) {
+        setOfflineQueue(
+          enqueueOfflineMutation({ kind: 'updatePantry', itemId: id, patch }),
+        );
+        return;
+      }
+      await refreshPantry();
+      throw err;
+    }
+  }
+
+  async function handleDeletePantryItem(id: number) {
+    setPantryItems((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      setSummary(computeSummary(next));
+      return next;
+    });
+
+    try {
+      await api.deletePantryItem(id);
+      await syncAfterPantryChange();
+    } catch (err) {
+      await refreshPantry();
+      throw err;
+    }
+  }
+
+  async function handleStockMasalaDabba(): Promise<number> {
+    const res = await api.stockMasalaDabba();
+    await syncAfterPantryChange();
+    return res.updatedCount;
+  }
+
+  async function handleMarkIngredientStocked(ing: RecipeIngredient) {
+    await api.upsertPantryItem({
+      name: ing.name,
+      category: coerceCategory(ing.category),
+      shop_bucket: ing.shopBucket,
+      status: 'plenty',
+      quantity_label: ing.packSize || '1 pack',
+      default_pack: ing.packSize || '1 pack',
+      estimated_inr: ing.estimatedInr || 40,
+      is_perishable:
+        ing.shopBucket === 'Sabzi Mandi' || ing.shopBucket === 'Dairy',
+    });
+
+    await syncAfterPantryChange();
+    if (selectedRecipe) {
+      try {
+        const updated = await api.getRecipeById(selectedRecipe.id);
+        setSelectedRecipe(updated.recipe);
+      } catch {
+        // Ignore if drawer closed
+      }
+    }
+  }
+
+  async function handleAddIngredientToShopList(ing: RecipeIngredient) {
+    await api.addChecklistItem({
+      ingredient_name: ing.name,
+      shop_bucket: ing.shopBucket,
+      pack_label: ing.packSize || '1 pack',
+      estimated_inr: ing.estimatedInr || 40,
+      source: 'meal_plan',
+    });
+    await refreshChecklist();
+  }
+
+  async function handleCompleteWizard(profileUpdate: UpdateKitchenProfileInput) {
+    const res = await api.updateProfile({
+      ...profileUpdate,
+      onboarding_completed: true,
+    });
+    setProfile(res.profile);
+    setProfileLoaded(true);
+
+    const planRes = await api.generateMealPlan({ respectLocked: false });
+    setMealPlanSlots(planRes.slots);
+    setMealPlanError(null);
+    setWizardOpen(false);
+    setWizardBannerDismissed(true);
+    setActiveTab('meal-plan');
+  }
+
+  async function handleRegenerateWeek(options?: {
+    respectLocked?: boolean;
+    days?: DayOfWeek[];
+    mealTypes?: MealType[];
+  }) {
+    const res = await api.generateMealPlan({
+      respectLocked: options?.respectLocked ?? true,
+      days: options?.days,
+      mealTypes: options?.mealTypes,
+    });
+    setMealPlanSlots(res.slots);
+    setMealPlanError(null);
+  }
+
+  async function handleUpdateSlot(input: UpdateMealPlanSlotInput) {
+    const res = await api.updateMealPlanSlot(input);
+    setMealPlanSlots((prev) => {
+      const idx = prev.findIndex(
+        (s) =>
+          s.day_of_week === res.slot.day_of_week &&
+          s.meal_type === res.slot.meal_type,
+      );
+      if (idx >= 0) {
+        return prev.map((s, i) => (i === idx ? res.slot : s));
+      }
+      return [...prev, res.slot];
+    });
+  }
+
+  async function handleAddChecklistItem(input: AddChecklistItemInput) {
+    try {
+      await api.addChecklistItem(input);
+      await refreshChecklist();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) {
+        setOfflineQueue(
+          enqueueOfflineMutation({ kind: 'addChecklist', input }),
+        );
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async function handleUpdateChecklistItem(
+    id: number,
+    patch: UpdateChecklistItemInput,
+  ) {
+    if (patch.is_checked !== undefined) {
+      setChecklistData((prev) => {
+        const nextItems = prev.items.map((item) =>
+          item.id === id ? { ...item, is_checked: Boolean(patch.is_checked) } : item,
+        );
+        const checkedCount = nextItems.filter((i) => i.is_checked).length;
+        const remainingInr = nextItems
+          .filter((i) => !i.is_checked)
+          .reduce((acc, i) => acc + i.estimated_inr, 0);
+        return {
+          items: nextItems,
+          totals: {
+            ...prev.totals,
+            checkedCount,
+            remainingInr,
+          },
+        };
+      });
+    }
+
+    try {
+      await api.updateChecklistItem(id, patch);
+      await refreshChecklist();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) {
+        setOfflineQueue(
+          enqueueOfflineMutation({ kind: 'updateChecklist', itemId: id, patch }),
+        );
+        return;
+      }
+      await refreshChecklist();
+      throw err;
+    }
+  }
+
+  async function handleDeleteChecklistItem(id: number) {
+    await api.deleteChecklistItem(id);
+    await refreshChecklist();
+  }
+
+  async function handleSyncChecklist(): Promise<number> {
+    const res = await api.syncChecklist();
+    await refreshChecklist();
+    return res.addedCount;
+  }
+
+  async function handleCompleteChecklistPurchase(): Promise<number> {
+    const res = await api.completeChecklistPurchase();
+    await Promise.all([
+      refreshChecklist(),
+      refreshPantry(),
+      refreshSuggestions(),
+      refreshAllRecipes(),
+      refreshMealPlan(),
+    ]);
+    return res.restockedCount;
+  }
+
+  async function handleGetWhatsAppText(): Promise<string> {
+    const res = await api.getChecklistWhatsAppText();
+    return res.text;
+  }
+
+  async function handleGeneratePrepPlan() {
+    const res = await api.generatePrepTasks();
+    setPrepTasks(res.tasks);
+    setPrepError(null);
+  }
+
+  async function handleTogglePrepTask(id: number, isDone: boolean) {
+    setPrepTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, is_done: isDone } : t)),
+    );
+    try {
+      const res = await api.updatePrepTask(id, isDone);
+      setPrepTasks((prev) => prev.map((t) => (t.id === id ? res.task : t)));
+    } catch (err) {
+      await refreshPrepTasks();
+      throw err;
+    }
+  }
+
+  function handleOpenRecipeByTitle(recipeTitle: string) {
+    const lower = recipeTitle.trim().toLowerCase();
+    const match = allRecipes.find(
+      (r) =>
+        r.title.toLowerCase() === lower ||
+        r.slug.toLowerCase() === lower ||
+        r.title.toLowerCase().includes(lower),
+    );
+    if (match) {
+      void handleSelectRecipe(match);
+    } else {
+      setActiveTab('cook-now');
+      setSearchQuery(recipeTitle);
+    }
+  }
+
+  async function handleSendChatMessage(message: string) {
+    const tempId = Date.now();
+    const optimisticUser: ChatMessage = {
+      id: tempId,
+      role: 'user',
+      content: message,
+      actions: [],
+      created_at: new Date().toISOString(),
+    };
+
+    setChatMessages((prev) => [...prev, optimisticUser]);
+    setChatSending(true);
+    setChatError(null);
+
+    try {
+      const res = await api.sendChatMessage(message);
+      setChatMode(res.mode);
+      setChatMessages((prev) => [...prev, res.reply]);
+
+      // Immediately refresh any workspace data mutated by the AI Co-pilot
+      const tasks: Promise<unknown>[] = [];
+      if (res.mutated.pantry) tasks.push(refreshPantry());
+      if (res.mutated.recipes || res.mutated.pantry) {
+        tasks.push(refreshSuggestions(), refreshAllRecipes());
+      }
+      if (res.mutated.checklist) tasks.push(refreshChecklist());
+      if (res.mutated.mealPlan || res.mutated.pantry) {
+        tasks.push(refreshMealPlan());
+      }
+      if (res.mutated.prep) tasks.push(refreshPrepTasks());
+
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+      }
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : 'Failed to send message.',
+      );
+    } finally {
+      setChatSending(false);
+    }
+  }
+
+  async function handleClearChatHistory() {
+    await api.clearChatHistory();
+    setChatMessages([]);
+    setChatError(null);
+  }
+
+  async function handleSaveApiKey(apiKey: string) {
+    await api.saveApiKey(apiKey);
+    await Promise.all([refreshSettingsStatus(), refreshChatHistory()]);
+  }
+
+  async function handleSaveShopLabels(nextLabels: ShopLabels) {
+    const normalized = normalizeShopLabels(nextLabels);
+    setShopLabels(normalized);
+    saveCachedShopLabels(normalized);
+    try {
+      const res = await api.saveShopLabels(normalized);
+      if (res.shopLabels) {
+        const synced = normalizeShopLabels(res.shopLabels);
+        setShopLabels(synced);
+        saveCachedShopLabels(synced);
+      }
+    } catch (err) {
+      // Keep local shop labels even if offline; surface non-404 errors
+      if (err instanceof Error && !err.message.includes('404')) {
+        throw err;
+      }
+    }
+  }
+
+
+  async function handleCreateRecipe(body: Parameters<typeof api.createRecipe>[0]) {
+    const res = await api.createRecipe(body);
+    await Promise.all([refreshSuggestions(), refreshAllRecipes()]);
+    return res;
+  }
+
+  async function handleUpdateRecipe(id: number, body: Parameters<typeof api.createRecipe>[0]) {
+    const res = await api.updateRecipe(id, body);
+    await Promise.all([refreshSuggestions(), refreshAllRecipes(), refreshMealPlan()]);
+    setSelectedRecipe(res.recipe);
+    return res;
+  }
+
+  function handleOpenEditRecipe(recipe: RecipeSuggestion) {
+    setEditingRecipe(recipe);
+    setAddRecipeOpen(true);
+  }
+
+  async function handleDuplicateRecipe(recipe: RecipeSuggestion) {
+    const res = await api.createRecipe({
+      title: `${recipe.title} (Copy)`,
+      cuisine: recipe.cuisine,
+      meal_types: recipe.meal_types,
+      dietary_tags: recipe.dietary_tags,
+      appliances_needed: recipe.appliances_needed,
+      prep_minutes: recipe.prep_minutes,
+      cook_minutes: recipe.cook_minutes,
+      servings: recipe.servings,
+      protein_grams: recipe.protein_grams,
+      calories: recipe.calories,
+      ingredients: recipe.ingredients,
+      steps: recipe.steps,
+      prep_tasks: recipe.prep_tasks,
+    });
+    await Promise.all([refreshSuggestions(), refreshAllRecipes()]);
+    setSelectedRecipe(res.recipe);
+  }
+
+  async function handleDeleteRecipe(id: number) {
+    await api.deleteRecipe(id);
+    setSelectedRecipe(null);
+    await Promise.all([refreshSuggestions(), refreshAllRecipes(), refreshMealPlan()]);
+  }
+
+  const flushOfflineQueue = useCallback(async () => {
+    const queue = loadOfflineQueue();
+    if (queue.length === 0) return;
+    const remaining: OfflineMutation[] = [];
+    for (const item of queue) {
+      try {
+        if (item.kind === 'updatePantry') {
+          await api.updatePantryItem(item.itemId, item.patch);
+        } else if (item.kind === 'updateChecklist') {
+          await api.updateChecklistItem(item.itemId, item.patch);
+        } else if (item.kind === 'addChecklist') {
+          await api.addChecklistItem(item.input);
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 0) {
+          remaining.push(item);
+        }
+      }
+    }
+    saveOfflineQueue(remaining);
+    setOfflineQueue(remaining);
+    if (remaining.length < queue.length) {
+      await Promise.all([refreshPantry(), refreshChecklist(), refreshSuggestions()]);
+    }
+  }, [refreshPantry, refreshChecklist, refreshSuggestions]);
+
+  useEffect(() => {
+    function onOnline() {
+      void flushOfflineQueue();
+    }
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [flushOfflineQueue]);
+  function handleJumpToUseSoon() {
+    setActiveTab('pantry');
+    setPantryCategory('All');
+    setPantryStatus('use_soon');
+  }
+
+  const showOnboardingPrompt =
+    profileLoaded &&
+    !profile.onboarding_completed &&
+    !wizardBannerDismissed &&
+    (activeTab === 'cook-now' || activeTab === 'meal-plan');
+
+  const shopRemainingCount = Math.max(
+    0,
+    checklistData.totals.totalCount - checklistData.totals.checkedCount,
+  );
+  const prepRemainingCount = prepTasks.filter((t) => !t.is_done).length;
+
+  return (
+    <LayoutShell
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      summary={summary}
+      shopRemainingCount={shopRemainingCount}
+      prepRemainingCount={prepRemainingCount}
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
+      onJumpToUseSoon={handleJumpToUseSoon}
+      apiConnected={apiConnected}
+      offlineQueueCount={offlineQueue.length}
+      onFlushOfflineQueue={() => void flushOfflineQueue()}
+      copilotOpen={copilotOpen}
+      onToggleCopilot={() => setCopilotOpen((prev) => !prev)}
+      onOpenSettings={() => setSettingsOpen(true)}
+      rightPanel={
+        <ChatCopilotPanel
+          open={copilotOpen}
+          messages={chatMessages}
+          mode={chatMode}
+          loading={chatLoading}
+          sending={chatSending}
+          error={chatError}
+          allRecipes={allRecipes}
+          onClose={() => setCopilotOpen(false)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSendMessage={handleSendChatMessage}
+          onClearHistory={handleClearChatHistory}
+          onOpenRecipe={(recipe) => {
+            void handleSelectRecipe(recipe);
+          }}
+          onStartCookMode={(recipe) => {
+            void handleStartCookMode(recipe);
+          }}
+        />
+      }
+    >
+      {/* Non-blocking Personalization Prompt Banner */}
+      {showOnboardingPrompt && (
+        <div className="mb-5 px-4 py-3 rounded-xl bg-[#ECFCCB] border border-[#C4E88B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <Sparkles
+              className="w-4 h-4 text-[#4D7C0F] shrink-0 mt-0.5 sm:mt-0"
+              strokeWidth={1.75}
+            />
+            <span className="text-[13px] font-medium text-[#1C1A17]">
+              Personalize your Indian kitchen & weekly plan — pick cooking days, appliances, and regional cuisines in 6 quick steps.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setWizardOpen(true)}
+              className="h-8 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12px] font-medium transition-colors"
+            >
+              Launch Kitchen Wizard
+            </button>
+            <button
+              type="button"
+              onClick={() => setWizardBannerDismissed(true)}
+              aria-label="Dismiss personalization prompt"
+              className="w-8 h-8 rounded-lg text-[#365314] hover:bg-[#C4E88B]/40 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'cook-now' && (
+        <CookNowPage
+          suggestions={suggestions}
+          pantryItems={pantryItems}
+          summary={summary}
+          loading={recipesLoading}
+          error={recipesError}
+          activeFilter={cookFilter}
+          onFilterChange={setCookFilter}
+          activeCuisine={cookCuisine}
+          onCuisineChange={setCookCuisine}
+          selectedRecipe={selectedRecipe}
+          selectedRecipeLoading={selectedRecipeLoading}
+          onSelectRecipe={handleSelectRecipe}
+          onCloseRecipe={() => setSelectedRecipe(null)}
+          onMarkIngredientStocked={handleMarkIngredientStocked}
+          onAddToShopList={handleAddIngredientToShopList}
+          onStartCookMode={handleStartCookMode}
+          onEditRecipe={handleOpenEditRecipe}
+          onDuplicateRecipe={handleDuplicateRecipe}
+          onDeleteRecipe={handleDeleteRecipe}
+          onGoToPantry={() => setActiveTab('pantry')}
+          onStockMasalaDabba={async () => {
+            await handleStockMasalaDabba();
+          }}
+          onRetry={() => {
+            void refreshPantry();
+            void refreshSuggestions();
+          }}
+          onAddRecipe={() => setAddRecipeOpen(true)}
+          onBulkUpload={() => setBulkUploadTab('recipes')}
+        />
+      )}
+
+      {activeTab === 'pantry' && (
+        <PantryPage
+          items={pantryItems}
+          allRecipes={allRecipes}
+          shopLabels={shopLabels}
+          summary={summary}
+          loading={pantryLoading}
+          error={pantryError}
+          activeCategory={pantryCategory}
+          onCategoryChange={setPantryCategory}
+          activeStatus={pantryStatus}
+          onStatusChange={setPantryStatus}
+          searchQuery={searchQuery}
+          onUpsertItem={handleUpsertPantryItem}
+          onUpdateItem={handleUpdatePantryItem}
+          onDeleteItem={handleDeletePantryItem}
+          onStockMasalaDabba={handleStockMasalaDabba}
+          onRetry={() => {
+            void refreshPantry();
+          }}
+          onBulkUpload={() => setBulkUploadTab('ingredients')}
+        />
+      )}
+
+      {activeTab === 'meal-plan' && (
+        <MealPlanPage
+          profile={profile}
+          slots={mealPlanSlots}
+          allRecipes={allRecipes}
+          loading={mealPlanLoading}
+          error={mealPlanError}
+          searchQuery={searchQuery}
+          selectedRecipe={selectedRecipe}
+          selectedRecipeLoading={selectedRecipeLoading}
+          onSelectRecipe={handleSelectRecipe}
+          onCloseRecipe={() => setSelectedRecipe(null)}
+          onMarkIngredientStocked={handleMarkIngredientStocked}
+          onAddToShopList={handleAddIngredientToShopList}
+          onStartCookMode={handleStartCookMode}
+          onEditRecipe={handleOpenEditRecipe}
+          onDuplicateRecipe={handleDuplicateRecipe}
+          onDeleteRecipe={handleDeleteRecipe}
+          onSyncToShopList={async () => {
+            await handleSyncChecklist();
+            setActiveTab('shop-list');
+          }}
+          onOpenWizard={() => setWizardOpen(true)}
+          onRegenerateWeek={handleRegenerateWeek}
+          onUpdateSlot={handleUpdateSlot}
+          onRetry={() => {
+            void refreshProfile();
+            void refreshMealPlan();
+          }}
+        />
+      )}
+
+      {activeTab === 'shop-list' && (
+        <ChecklistPage
+          data={checklistData}
+          pantryItems={pantryItems}
+          allRecipes={allRecipes}
+          shopLabels={shopLabels}
+          loading={checklistLoading}
+          error={checklistError}
+          searchQuery={searchQuery}
+          activeBucket={checklistBucket}
+          onBucketChange={setChecklistBucket}
+          onSaveShopLabels={handleSaveShopLabels}
+          onAddItem={handleAddChecklistItem}
+          onUpdateItem={handleUpdateChecklistItem}
+          onDeleteItem={handleDeleteChecklistItem}
+          onSyncChecklist={handleSyncChecklist}
+          onCompletePurchase={handleCompleteChecklistPurchase}
+          onGetWhatsAppText={handleGetWhatsAppText}
+          onRetry={() => {
+            void refreshChecklist();
+          }}
+        />
+      )}
+
+      {activeTab === 'meal-prep' && (
+        <PrepPage
+          tasks={prepTasks}
+          loading={prepLoading}
+          error={prepError}
+          searchQuery={searchQuery}
+          onGeneratePrepPlan={handleGeneratePrepPlan}
+          onToggleTask={handleTogglePrepTask}
+          onOpenRecipeByTitle={handleOpenRecipeByTitle}
+          onRetry={() => {
+            void refreshPrepTasks();
+          }}
+        />
+      )}
+
+      {(activeTab === 'pantry' ||
+        activeTab === 'shop-list' ||
+        activeTab === 'meal-prep') && (
+        <RecipePreviewDrawer
+          recipe={selectedRecipe}
+          loading={selectedRecipeLoading}
+          onClose={() => setSelectedRecipe(null)}
+          onMarkIngredientStocked={handleMarkIngredientStocked}
+          onAddToShopList={handleAddIngredientToShopList}
+          onStartCookMode={handleStartCookMode}
+          onEditRecipe={handleOpenEditRecipe}
+          onDuplicateRecipe={handleDuplicateRecipe}
+          onDeleteRecipe={handleDeleteRecipe}
+        />
+      )}
+
+      {wizardOpen && (
+        <OnboardingWizard
+          initialProfile={profile}
+          onComplete={handleCompleteWizard}
+          onSkip={() => setWizardOpen(false)}
+        />
+      )}
+
+      <CookModeModal
+        recipe={cookModeRecipe}
+        pantryItems={pantryItems}
+        onClose={() => setCookModeRecipe(null)}
+        onFinishCook={handleFinishCook}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        status={settingsStatus}
+        onClose={() => setSettingsOpen(false)}
+        onSaveApiKey={handleSaveApiKey}
+      />
+
+      <AddRecipeModal
+        open={addRecipeOpen}
+        editingRecipe={editingRecipe}
+        pantryItems={pantryItems}
+        allRecipes={allRecipes}
+        shopLabels={shopLabels}
+        onClose={() => {
+          setAddRecipeOpen(false);
+          setEditingRecipe(null);
+        }}
+        onSave={(recipe) => {
+          void handleSelectRecipe(recipe);
+        }}
+        onCreateRecipe={handleCreateRecipe}
+        onUpdateRecipe={handleUpdateRecipe}
+      />
+
+      <BulkUploadModal
+        open={bulkUploadTab !== null}
+        initialTab={bulkUploadTab ?? 'ingredients'}
+        existingPantry={pantryItems}
+        existingRecipes={allRecipes}
+        onClose={() => setBulkUploadTab(null)}
+        onSuccess={async (tab) => {
+          if (tab === 'ingredients') {
+            await syncAfterPantryChange();
+          } else {
+            await Promise.all([
+              refreshSuggestions(),
+              refreshAllRecipes(),
+              refreshMealPlan(),
+            ]);
+          }
+        }}
+      />
+    </LayoutShell>
+  );
+}
+
+export default App;

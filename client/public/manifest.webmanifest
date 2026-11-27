@@ -1,0 +1,17 @@
+{
+  "name": "OneStopMealPrep — Indian Kitchen & Meal Co-pilot",
+  "short_name": "OneStopMealPrep",
+  "description": "Indian grocery tracker, shop checklist, weekly meal planner, batch prep & AI kitchen co-pilot.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#4D7C0F",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

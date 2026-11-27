@@ -1,0 +1,53 @@
+:root {
+  /* Surfaces */
+  --bg-canvas: #FAF7F2;
+  --bg-rail: #F2ECE1;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #F6F1E8;
+  --border-hairline: #E4DDD0;
+  --border-strong: #D0C6B4;
+
+  /* Ink (never #000000) */
+  --ink-primary: #1C1A17;
+  --ink-secondary: #575148;
+  --ink-muted: #7A7267;
+
+  /* Restrained Accent: Curry-Leaf Lime (<80% saturation) */
+  --accent-primary: #4D7C0F;
+  --accent-hover: #65A30D;
+  --accent-soft: #ECFCCB;
+  --accent-border: #BEF264;
+  --accent-ink: #365314;
+
+  /* Semantic Status Tokens */
+  --status-plenty: #4D7C0F;
+  --status-plenty-bg: #ECFCCB;
+  --status-plenty-border: #C4E88B;
+
+  --status-low: #B45309;
+  --status-low-bg: #FEF3C7;
+  --status-low-border: #F5D07A;
+
+  --status-out: #B91C1C;
+  --status-out-bg: #FEE2E2;
+  --status-out-border: #F5B5B5;
+
+  --status-soon: #C2410C;
+  --status-soon-bg: #FFEDD5;
+  --status-soon-border: #FDBA74;
+
+  /* Typography */
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Elevation (soft offset shadow, never zero-offset neon halo) */
+  --shadow-subtle: 0 1px 2px rgba(28, 26, 23, 0.04);
+  --shadow-drawer: -8px 0 28px rgba(28, 26, 23, 0.08);
+  --shadow-floating: 0 8px 24px rgba(28, 26, 23, 0.08);
+
+  /* Motion */
+  --ease-kitchen: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 150ms;
+  --duration-panel: 240ms;
+}

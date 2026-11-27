@@ -1,0 +1,17 @@
+node_modules/
+dist/
+server/data/*.db
+server/data/*.db-wal
+server/data/*.db-shm
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+.env
+.env.*
+!.env.example
+server/.env
+.impeccable/
+*.log
+*.tsbuildinfo
+.DS_Store
