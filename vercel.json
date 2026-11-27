@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "rm -f package-lock.json client/package-lock.json && npm install",
   "buildCommand": "npm run build",
   "outputDirectory": "client/dist",
   "rewrites": [
