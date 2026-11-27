@@ -3,8 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? fileURLToPath(import.meta.url)
+    : process.cwd();
+const __dirname =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? path.dirname(__filename)
+    : process.cwd();
 const serverRoot = path.resolve(__dirname, '../..');
 
 const FALLBACK_SCHEMA_SQL = `
