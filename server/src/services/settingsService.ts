@@ -6,6 +6,7 @@ export const DEFAULT_SHOP_LABELS: ShopLabels = {
   Kirana: 'Kirana',
   Dairy: 'Dairy',
   'Quick-Commerce': 'Quick-Commerce',
+  Supermarket: 'Supermarket',
 };
 
 const API_KEY_SETTING = 'gemini_api_key';

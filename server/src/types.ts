@@ -13,6 +13,7 @@ export const SHOP_BUCKETS = [
   'Kirana',
   'Dairy',
   'Quick-Commerce',
+  'Supermarket',
 ] as const;
 
 export type ShopBucket = (typeof SHOP_BUCKETS)[number];
@@ -135,10 +136,14 @@ export interface MealPlanSlotWithRecipe {
 export const CHECKLIST_SOURCES = ['pantry_low', 'meal_plan', 'manual', 'chat'] as const;
 export type ChecklistSource = (typeof CHECKLIST_SOURCES)[number];
 
+export const CHECKLIST_ITEM_TYPES = ['grocery', 'household'] as const;
+export type ChecklistItemType = (typeof CHECKLIST_ITEM_TYPES)[number];
+
 export interface ChecklistItem {
   id: number;
   ingredient_name: string;
   normalized_name: string;
+  item_type: ChecklistItemType;
   shop_bucket: ShopBucket;
   pack_label: string;
   estimated_inr: number;

@@ -4,12 +4,6 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  optimizeDeps: {
-    exclude: ['@huggingface/transformers'],
-  },
-  worker: {
-    format: 'es',
-  },
   server: {
     port: 5173,
     proxy: {

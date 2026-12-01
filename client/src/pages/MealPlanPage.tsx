@@ -34,6 +34,20 @@ const DAYS_ORDER: readonly DayOfWeek[] = [
   'Sun',
 ];
 
+const JS_DAY_MAP: readonly DayOfWeek[] = [
+  'Sun',
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+];
+
+function getTodayDayOfWeek(): DayOfWeek {
+  return JS_DAY_MAP[new Date().getDay()] ?? 'Mon';
+}
+
 const MEAL_COLUMNS: readonly { key: MealType; label: string }[] = [
   { key: 'breakfast', label: 'Breakfast' },
   { key: 'lunch', label: 'Lunch / Tiffin' },
@@ -111,6 +125,10 @@ export function MealPlanPage({
   } | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
   const [customNote, setCustomNote] = useState('');
+  const todayDay = getTodayDayOfWeek();
+  const [viewMode, setViewMode] = useState<'day' | 'week'>('day');
+  const [selectedDay, setSelectedDay] = useState<DayOfWeek>(todayDay);
+  const visibleDays = viewMode === 'week' ? DAYS_ORDER : [selectedDay];
 
   const slotMap = useMemo(() => {
     const map = new Map<string, MealPlanSlotWithRecipe>();
@@ -241,7 +259,11 @@ export function MealPlanPage({
     }
   }
 
-  async function handleAssignRecipe(recipeId: number | null, customTitle?: string | null) {
+  async function handleAssignRecipe(
+    recipeId: number | null,
+    customTitle?: string | null,
+    isLocked?: boolean,
+  ) {
     if (!swapTarget) return;
     const key = `${swapTarget.day}:${swapTarget.mealType}`;
     setBusySlotKey(key);
@@ -251,6 +273,7 @@ export function MealPlanPage({
         meal_type: swapTarget.mealType,
         recipe_id: recipeId,
         custom_title: customTitle ?? null,
+        ...(isLocked !== undefined ? { is_locked: isLocked } : {}),
       });
       setSwapTarget(null);
       setPickerSearch('');
@@ -264,46 +287,26 @@ export function MealPlanPage({
 
   return (
     <div className="space-y-5">
-      {/* Header Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+      {/* Calm Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display font-semibold text-[26px] sm:text-[30px] leading-tight text-[#1C1A17]">
+          <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
             Weekly Meal Plan
           </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
-            <span className="px-2.5 py-1 rounded-md bg-[#F2ECE1] text-[#1C1A17] font-mono-data font-medium border border-[#E4DDD0]">
-              {profile.servings} servings
-            </span>
-            {profile.dietary.map((d) => (
-              <span
-                key={d}
-                className="px-2.5 py-1 rounded-md bg-[#ECFCCB] text-[#365314] border border-[#C4E88B] font-medium"
-              >
-                {d}
-              </span>
-            ))}
-            {profile.cuisines.slice(0, 3).map((c) => (
-              <span
-                key={c}
-                className="px-2.5 py-1 rounded-md bg-[#FFFFFF] text-[#575148] border border-[#E4DDD0]"
-              >
-                {c}
-              </span>
-            ))}
-            <span className="px-2.5 py-1 rounded-md bg-[#FFFFFF] text-[#575148] border border-[#E4DDD0] font-mono-data">
-              {profile.appliances.length} appliances
-            </span>
-          </div>
+          <p className="mt-1 text-[14px] text-[#7A7267]">
+            {profile.servings} servings · {profile.cooking_days.length} cooking days
+            {profile.dietary.length > 0 ? ` · ${profile.dietary.join(', ')}` : ''}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenWizard}
-            className="h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
-            <SlidersHorizontal className="w-4 h-4 text-[#575148]" strokeWidth={1.75} />
-            <span>Kitchen Wizard</span>
+            <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Preferences</span>
           </button>
 
           <div ref={regenMenuRef} className="relative">
@@ -544,7 +547,80 @@ export function MealPlanPage({
         </div>
       )}
 
-      {/* 7-Day Schedule Ledger (Flat hairline grid, zero nested cards-inside-cards) */}
+      {/* Day Switcher + Whole Week Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className={`flex flex-wrap items-center gap-1 ${
+            viewMode === 'week' ? 'opacity-50 pointer-events-none' : ''
+          }`}
+          role="group"
+          aria-label="Select day"
+        >
+          {DAYS_ORDER.map((day) => {
+            const active = selectedDay === day && viewMode === 'day';
+            const isToday = day === todayDay;
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => {
+                  setSelectedDay(day);
+                  setViewMode('day');
+                }}
+                aria-pressed={active}
+                className={`h-8 px-3 rounded-full text-[12px] font-medium border transition-colors inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#1C1A17] text-[#FAF7F2] border-[#1C1A17]'
+                    : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
+                }`}
+              >
+                <span>{day}</span>
+                {isToday && (
+                  <span
+                    title="Today"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      active ? 'bg-[#C4E88B]' : 'bg-[#4D7C0F]'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
+          role="group"
+          aria-label="Plan view mode"
+        >
+          <button
+            type="button"
+            onClick={() => setViewMode('day')}
+            aria-pressed={viewMode === 'day'}
+            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+              viewMode === 'day'
+                ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                : 'text-[#575148] hover:text-[#1C1A17]'
+            }`}
+          >
+            Day View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('week')}
+            aria-pressed={viewMode === 'week'}
+            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+              viewMode === 'week'
+                ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                : 'text-[#575148] hover:text-[#1C1A17]'
+            }`}
+          >
+            Whole Week
+          </button>
+        </div>
+      </div>
+
+      {/* Schedule Ledger (Current Day or 7-Day Week) */}
       <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden divide-y divide-[#E4DDD0]">
         {/* Desktop Column Headers */}
         <div className="hidden lg:grid lg:grid-cols-[124px_1fr_1fr_1fr] bg-[#F2ECE1] text-[12px] font-semibold text-[#575148] divide-x divide-[#E4DDD0]">
@@ -556,7 +632,7 @@ export function MealPlanPage({
           ))}
         </div>
 
-        {DAYS_ORDER.map((day) => {
+        {visibleDays.map((day) => {
           const isCookingDay = cookingDaySet.has(day);
           return (
             <div
@@ -791,25 +867,32 @@ export function MealPlanPage({
                 />
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleAssignRecipe(null, 'Leftovers', true)}
+                  className="h-9 px-3 rounded-lg border border-[#C4E88B] bg-[#ECFCCB] hover:bg-[#D9F99D] text-[12px] font-medium text-[#365314] transition-colors shrink-0"
+                >
+                  Leftovers
+                </button>
                 <input
                   type="text"
                   value={customNote}
                   onChange={(e) => setCustomNote(e.target.value)}
-                  placeholder="Or custom note (e.g. Leftovers, Eating out)"
-                  className="flex-1 h-9 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                  placeholder="Or custom note (e.g. Eating out)"
+                  className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
                 />
                 <button
                   type="button"
                   disabled={!customNote.trim()}
-                  onClick={() => handleAssignRecipe(null, customNote.trim())}
+                  onClick={() => handleAssignRecipe(null, customNote.trim(), true)}
                   className="h-9 px-3 rounded-lg bg-[#1C1A17] text-[#FAF7F2] text-[12px] font-medium disabled:opacity-40"
                 >
                   Set Note
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleAssignRecipe(null, null)}
+                  onClick={() => handleAssignRecipe(null, null, false)}
                   className="h-9 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[12px] font-medium text-[#575148] hover:text-[#B91C1C]"
                 >
                   Clear

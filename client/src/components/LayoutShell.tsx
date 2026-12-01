@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import {
-  Bot,
   CalendarDays,
   ChefHat,
   Flame,
@@ -39,20 +38,33 @@ interface LayoutShellProps {
   children: ReactNode;
 }
 
+const NAV_ITEMS: Array<{
+  key: ActiveTab;
+  label: string;
+  shortLabel: string;
+  icon: typeof Flame;
+}> = [
+  { key: 'cook-now', label: 'Cook Now', shortLabel: 'Cook', icon: Flame },
+  { key: 'pantry', label: 'Pantry', shortLabel: 'Pantry', icon: Package },
+  { key: 'meal-plan', label: 'Meal Plan', shortLabel: 'Plan', icon: CalendarDays },
+  { key: 'shop-list', label: 'Shop List', shortLabel: 'Shop', icon: ShoppingBasket },
+  { key: 'meal-prep', label: 'Meal Prep', shortLabel: 'Prep', icon: Timer },
+];
+
 export function LayoutShell({
   activeTab,
   onTabChange,
-  summary,
+  summary: _summary,
   shopRemainingCount,
   prepRemainingCount,
   searchQuery,
   onSearchChange,
-  onJumpToUseSoon,
+  onJumpToUseSoon: _onJumpToUseSoon,
   apiConnected,
   offlineQueueCount = 0,
   onFlushOfflineQueue,
-  copilotOpen,
-  onToggleCopilot,
+  copilotOpen: _copilotOpen,
+  onToggleCopilot: _onToggleCopilot,
   onOpenSettings,
   rightPanel,
   children,
@@ -75,390 +87,172 @@ export function LayoutShell({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  return (
-    <div className="min-h-[100dvh] bg-[#FAF7F2] text-[#1C1A17] flex flex-col md:flex-row">
-      {/* Desktop Left Navigation Rail (240px) */}
-      <aside
-        aria-label="Primary navigation"
-        className="hidden md:flex md:w-[240px] md:shrink-0 md:flex-col md:fixed md:inset-y-0 md:left-0 bg-[#F2ECE1] border-r border-[#E4DDD0] z-40"
-      >
-        <div className="h-14 px-5 flex items-center gap-2.5 border-b border-[#E4DDD0]">
-          <span className="w-8 h-8 rounded-lg bg-[#4D7C0F] text-[#FAF7F2] flex items-center justify-center shrink-0">
-            <ChefHat className="w-4 h-4" strokeWidth={1.75} />
-          </span>
-          <span className="font-display font-semibold text-[16px] tracking-[-0.02em] text-[#1C1A17]">
-            OneStopMealPrep
-          </span>
-        </div>
+  function getBadgeCount(tab: ActiveTab): number | null {
+    if (tab === 'shop-list' && shopRemainingCount > 0) return shopRemainingCount;
+    if (tab === 'meal-prep' && prepRemainingCount > 0) return prepRemainingCount;
+    return null;
+  }
 
-        <nav className="flex-1 px-3 py-4 flex flex-col gap-1 overflow-y-auto">
+  return (
+    <div className="min-h-[100dvh] bg-[#FAF7F2] text-[#1C1A17] flex flex-col">
+      {/* Single-Row Top Header Navigation */}
+      <header className="sticky top-0 z-30 h-14 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E4DDD0] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-5 min-w-0">
           <button
             type="button"
             onClick={() => onTabChange('cook-now')}
-            aria-current={activeTab === 'cook-now' ? 'page' : undefined}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between text-left text-[14px] transition-colors duration-150 ${
-              activeTab === 'cook-now'
-                ? 'bg-[#FFFFFF] text-[#1C1A17] font-semibold border border-[#E4DDD0] shadow-[0_1px_2px_rgba(28,26,23,0.04)]'
-                : 'text-[#575148] hover:bg-[#FAF7F2]/70 hover:text-[#1C1A17] border border-transparent'
-            }`}
+            className="flex items-center gap-2 shrink-0 text-left"
           >
-            <span className="flex items-center gap-2.5">
-              <Flame
-                className={`w-4 h-4 ${
-                  activeTab === 'cook-now' ? 'text-[#4D7C0F]' : 'text-[#575148]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span>Cook Now</span>
+            <span className="w-7 h-7 rounded-lg bg-[#4D7C0F] text-[#FAF7F2] flex items-center justify-center">
+              <ChefHat className="w-4 h-4" strokeWidth={1.75} />
+            </span>
+            <span className="font-display font-semibold text-[15px] tracking-[-0.02em] text-[#1C1A17] hidden sm:inline">
+              OneStopMealPrep
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onTabChange('pantry')}
-            aria-current={activeTab === 'pantry' ? 'page' : undefined}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between text-left text-[14px] transition-colors duration-150 ${
-              activeTab === 'pantry'
-                ? 'bg-[#FFFFFF] text-[#1C1A17] font-semibold border border-[#E4DDD0] shadow-[0_1px_2px_rgba(28,26,23,0.04)]'
-                : 'text-[#575148] hover:bg-[#FAF7F2]/70 hover:text-[#1C1A17] border border-transparent'
-            }`}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-1"
           >
-            <span className="flex items-center gap-2.5">
-              <Package
-                className={`w-4 h-4 ${
-                  activeTab === 'pantry' ? 'text-[#4D7C0F]' : 'text-[#575148]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span>Pantry</span>
-            </span>
-            <span className="font-mono-data text-[12px] px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] text-[#575148]">
-              {summary.total}
-            </span>
-          </button>
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.key;
+              const badge = getBadgeCount(item.key);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => onTabChange(item.key)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`h-8 px-3 rounded-lg inline-flex items-center gap-1.5 text-[13px] transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#ECFCCB] text-[#365314] font-semibold'
+                      : 'text-[#575148] hover:text-[#1C1A17] hover:bg-[#FAF7F2]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 ${isActive ? 'text-[#4D7C0F]' : 'text-[#7A7267]'}`}
+                    strokeWidth={1.75}
+                  />
+                  <span>{item.label}</span>
+                  {badge !== null && (
+                    <span className="font-mono-data text-[11px] px-1.5 py-0.2 rounded-full bg-[#FFFFFF] border border-[#E4DDD0] text-[#575148]">
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => onTabChange('meal-plan')}
-            aria-current={activeTab === 'meal-plan' ? 'page' : undefined}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between text-left text-[14px] transition-colors duration-150 ${
-              activeTab === 'meal-plan'
-                ? 'bg-[#FFFFFF] text-[#1C1A17] font-semibold border border-[#E4DDD0] shadow-[0_1px_2px_rgba(28,26,23,0.04)]'
-                : 'text-[#575148] hover:bg-[#FAF7F2]/70 hover:text-[#1C1A17] border border-transparent'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <CalendarDays
-                className={`w-4 h-4 ${
-                  activeTab === 'meal-plan' ? 'text-[#4D7C0F]' : 'text-[#575148]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span>Meal Plan</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onTabChange('shop-list')}
-            aria-current={activeTab === 'shop-list' ? 'page' : undefined}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between text-left text-[14px] transition-colors duration-150 ${
-              activeTab === 'shop-list'
-                ? 'bg-[#FFFFFF] text-[#1C1A17] font-semibold border border-[#E4DDD0] shadow-[0_1px_2px_rgba(28,26,23,0.04)]'
-                : 'text-[#575148] hover:bg-[#FAF7F2]/70 hover:text-[#1C1A17] border border-transparent'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <ShoppingBasket
-                className={`w-4 h-4 ${
-                  activeTab === 'shop-list' ? 'text-[#4D7C0F]' : 'text-[#575148]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span>Shop List</span>
-            </span>
-            <span className="font-mono-data text-[12px] px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] text-[#575148]">
-              {shopRemainingCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onTabChange('meal-prep')}
-            aria-current={activeTab === 'meal-prep' ? 'page' : undefined}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between text-left text-[14px] transition-colors duration-150 ${
-              activeTab === 'meal-prep'
-                ? 'bg-[#FFFFFF] text-[#1C1A17] font-semibold border border-[#E4DDD0] shadow-[0_1px_2px_rgba(28,26,23,0.04)]'
-                : 'text-[#575148] hover:bg-[#FAF7F2]/70 hover:text-[#1C1A17] border border-transparent'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Timer
-                className={`w-4 h-4 ${
-                  activeTab === 'meal-prep' ? 'text-[#4D7C0F]' : 'text-[#575148]'
-                }`}
-                strokeWidth={1.75}
-              />
-              <span>Meal Prep</span>
-            </span>
-            <span className="font-mono-data text-[12px] px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] text-[#575148]">
-              {prepRemainingCount}
-            </span>
-          </button>
-        </nav>
-
-        <div className="p-3 border-t border-[#E4DDD0] space-y-2">
-          <button
-            type="button"
-            onClick={onToggleCopilot}
-            aria-pressed={copilotOpen}
-            className={`w-full min-h-[42px] px-3 py-2 rounded-lg border flex items-center justify-between text-[13px] font-medium transition-colors duration-150 ${
-              copilotOpen
-                ? 'bg-[#ECFCCB] border-[#4D7C0F] text-[#365314]'
-                : 'bg-[#FAF7F2] border-[#E4DDD0] hover:border-[#4D7C0F] text-[#1C1A17]'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Bot className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-              <span>AI Co-pilot</span>
-            </span>
-            <span className="text-[11px] font-medium">
-              {copilotOpen ? 'Open' : 'Chat'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg text-[#575148] hover:text-[#1C1A17] hover:bg-[#FAF7F2]/70 flex items-center gap-2 text-[13px] transition-colors"
-          >
-            <Settings className="w-4 h-4" strokeWidth={1.75} />
-            <span>Settings</span>
-          </button>
-
+        {/* Right Controls: Offline Sync (if needed), Co-pilot, Settings */}
+        <div className="flex items-center gap-2 shrink-0 justify-end">
           {offlineQueueCount > 0 && (
             <button
               type="button"
               onClick={onFlushOfflineQueue}
-              className="w-full px-3 py-1.5 rounded-lg bg-[#FEF3C7] border border-[#F5D07A] text-[#92400E] text-[12px] font-medium flex items-center justify-between gap-2"
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#FEF3C7] border border-[#F5D07A] text-[12px] font-medium text-[#92400E]"
             >
-              <span>{offlineQueueCount} offline change(s)</span>
-              <span className="underline">Sync</span>
+              <span>Sync ({offlineQueueCount})</span>
             </button>
           )}
 
-          <div className="px-2 pt-1 flex items-center justify-between text-[12px] text-[#575148]">
-            <span>Kitchen API</span>
-            <span className="flex items-center gap-1.5 font-mono-data">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  apiConnected === true
-                    ? 'bg-[#4D7C0F]'
-                    : apiConnected === false
-                      ? 'bg-[#B91C1C]'
-                      : 'bg-[#B45309]'
-                }`}
-              />
-              {apiConnected === true
-                ? 'Synced'
-                : apiConnected === false
-                  ? 'Offline'
-                  : 'Checking'}
-            </span>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Kitchen settings"
+            title={
+              apiConnected === false
+                ? 'Settings (Kitchen API offline)'
+                : 'Settings & Custom Shop Names'
+            }
+            className="relative w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
+          >
+            <Settings className="w-4 h-4" strokeWidth={1.75} />
+            {apiConnected === false && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#B91C1C]" />
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Calm Centered Workspace */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-32 md:pb-12">
+        {/* Prominent Page-Level Search Bar */}
+        <div className="mb-5">
+          <div className="relative max-w-md">
+            <Search
+              className="w-4 h-4 text-[#575148] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder={
+                activeTab === 'cook-now'
+                  ? 'Search dishes or ingredients…'
+                  : activeTab === 'meal-plan'
+                    ? 'Find dishes in your meal plan…'
+                    : activeTab === 'shop-list'
+                      ? 'Search shopping checklist…'
+                      : activeTab === 'meal-prep'
+                        ? 'Search meal prep tasks…'
+                        : 'Search pantry items…'
+              }
+              aria-label="Search current tab"
+              className="w-full h-10 pl-10 pr-12 rounded-xl bg-[#FFFFFF] border border-[#D0C6B4] shadow-[0_1px_2px_rgba(28,26,23,0.04)] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none transition-colors"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A7267] hover:text-[#1C1A17] rounded"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            ) : (
+              <kbd className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[11px] text-[#7A7267] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                /
+              </kbd>
+            )}
           </div>
         </div>
-      </aside>
 
-      {/* Main Content + Collapsible Right Co-pilot Panel */}
-      <div className="flex-1 md:pl-[240px] flex min-w-0">
-        <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-8">
-          {/* Sticky Compact Header */}
-          <header className="sticky top-0 z-30 h-14 bg-[#FAF7F2] border-b border-[#E4DDD0] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 md:hidden shrink-0">
-              <span className="w-7 h-7 rounded-md bg-[#4D7C0F] text-[#FAF7F2] flex items-center justify-center">
-                <ChefHat className="w-4 h-4" strokeWidth={1.75} />
-              </span>
-              <span className="font-display font-semibold text-[15px] tracking-[-0.02em] text-[#1C1A17] hidden xs:inline">
-                OneStopMealPrep
-              </span>
-            </div>
+        {children}
+      </main>
 
-            {/* Global Quick Search */}
-            <div className="relative flex-1 max-w-md">
-              <Search
-                className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                strokeWidth={1.75}
-              />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder={
-                  activeTab === 'cook-now'
-                    ? 'Search dishes or ingredients… (/)'
-                    : activeTab === 'meal-plan'
-                      ? 'Highlight dishes in week plan… (/)'
-                      : activeTab === 'shop-list'
-                        ? 'Search shopping checklist… (/)'
-                        : activeTab === 'meal-prep'
-                          ? 'Search meal prep tasks… (/)'
-                          : 'Search pantry items… (/)'
-                }
-                aria-label="Global quick search"
-                className="w-full h-9 pl-9 pr-8 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#7A7267] hover:text-[#1C1A17] rounded"
-                >
-                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Live Pantry Summary Pill */}
-              <button
-                type="button"
-                onClick={summary.useSoon > 0 ? onJumpToUseSoon : () => onTabChange('pantry')}
-                title="View live pantry stock"
-                className="hidden sm:inline-flex items-center gap-2 h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[13px] text-[#1C1A17] transition-colors"
-              >
-                <span className="w-2 h-2 rounded-full bg-[#4D7C0F]" />
-                <span className="font-mono-data font-medium">{summary.plenty} Plenty</span>
-                <span className="text-[#D0C6B4]">·</span>
-                <span
-                  className={`font-mono-data font-medium ${
-                    summary.useSoon > 0 ? 'text-[#C2410C]' : 'text-[#575148]'
-                  }`}
-                >
-                  {summary.useSoon} Use Soon
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                aria-label="Kitchen settings"
-                title="Settings & Custom Shop Names"
-                className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
-              >
-                <Settings className="w-4 h-4" strokeWidth={1.75} />
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleCopilot}
-                aria-pressed={copilotOpen}
-                className={`hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-[13px] font-medium transition-colors ${
-                  copilotOpen
-                    ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
-                    : 'bg-[#FFFFFF] border-[#E4DDD0] hover:border-[#4D7C0F] text-[#1C1A17]'
-                }`}
-              >
-                <Bot className="w-4 h-4" strokeWidth={1.75} />
-                <span>AI Co-pilot</span>
-              </button>
-            </div>
-          </header>
-
-          {/* Workspace Container */}
-          <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 max-w-[1320px] w-full mx-auto">
-            {children}
-          </main>
-        </div>
-
-        {/* Right Co-pilot Panel */}
-        {rightPanel}
-      </div>
+      {/* Slide-over Co-pilot Drawer */}
+      {rightPanel}
 
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#F2ECE1] border-t border-[#E4DDD0] grid grid-cols-6 px-1 py-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-t border-[#E4DDD0] grid grid-cols-5 px-1 py-1"
       >
-        <button
-          type="button"
-          onClick={() => onTabChange('cook-now')}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
-            activeTab === 'cook-now'
-              ? 'text-[#4D7C0F] bg-[#FFFFFF] border border-[#E4DDD0]'
-              : 'text-[#575148]'
-          }`}
-        >
-          <Flame className="w-4 h-4" strokeWidth={1.75} />
-          <span>Cook</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onTabChange('pantry')}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
-            activeTab === 'pantry'
-              ? 'text-[#4D7C0F] bg-[#FFFFFF] border border-[#E4DDD0]'
-              : 'text-[#575148]'
-          }`}
-        >
-          <Package className="w-4 h-4" strokeWidth={1.75} />
-          <span>Pantry</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onTabChange('meal-plan')}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
-            activeTab === 'meal-plan'
-              ? 'text-[#4D7C0F] bg-[#FFFFFF] border border-[#E4DDD0]'
-              : 'text-[#575148]'
-          }`}
-        >
-          <CalendarDays className="w-4 h-4" strokeWidth={1.75} />
-          <span>Plan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onTabChange('shop-list')}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
-            activeTab === 'shop-list'
-              ? 'text-[#4D7C0F] bg-[#FFFFFF] border border-[#E4DDD0]'
-              : 'text-[#575148]'
-          }`}
-        >
-          <ShoppingBasket className="w-4 h-4" strokeWidth={1.75} />
-          <span>Shop</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onTabChange('meal-prep')}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
-            activeTab === 'meal-prep'
-              ? 'text-[#4D7C0F] bg-[#FFFFFF] border border-[#E4DDD0]'
-              : 'text-[#575148]'
-          }`}
-        >
-          <Timer className="w-4 h-4" strokeWidth={1.75} />
-          <span>Prep</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleCopilot}
-          aria-pressed={copilotOpen}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
-            copilotOpen
-              ? 'text-[#4D7C0F] bg-[#FFFFFF] border border-[#E4DDD0]'
-              : 'text-[#575148]'
-          }`}
-        >
-          <Bot className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-          <span>Co-pilot</span>
-        </button>
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onTabChange(item.key)}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
+                isActive
+                  ? 'text-[#365314] bg-[#ECFCCB]'
+                  : 'text-[#575148]'
+              }`}
+            >
+              <Icon className="w-4 h-4" strokeWidth={1.75} />
+              <span>{item.shortLabel}</span>
+            </button>
+          );
+        })}
       </nav>
     </div>
   );

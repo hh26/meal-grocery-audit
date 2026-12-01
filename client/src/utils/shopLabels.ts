@@ -5,6 +5,7 @@ export const SHOP_BUCKET_KEYS: readonly ShopBucket[] = [
   'Kirana',
   'Dairy',
   'Quick-Commerce',
+  'Supermarket',
 ];
 
 export const INDIAN_LOCAL_SHOP_LABELS: ShopLabels = {
@@ -12,6 +13,7 @@ export const INDIAN_LOCAL_SHOP_LABELS: ShopLabels = {
   Kirana: 'Kirana',
   Dairy: 'Dairy',
   'Quick-Commerce': 'Quick-Commerce',
+  Supermarket: 'Supermarket',
 };
 
 export const SIMPLE_SHOP_LABELS: ShopLabels = {
@@ -19,6 +21,7 @@ export const SIMPLE_SHOP_LABELS: ShopLabels = {
   Kirana: 'Grocery Store',
   Dairy: 'Milk & Dairy',
   'Quick-Commerce': 'Quick Delivery',
+  Supermarket: 'Supermarket',
 };
 
 const STORAGE_KEY = 'onestopmealprep:shopLabels';
@@ -44,6 +47,10 @@ export function normalizeShopLabels(
       raw['Quick-Commerce'].trim()
         ? raw['Quick-Commerce'].trim()
         : SIMPLE_SHOP_LABELS['Quick-Commerce'],
+    Supermarket:
+      typeof raw?.Supermarket === 'string' && raw.Supermarket.trim()
+        ? raw.Supermarket.trim()
+        : SIMPLE_SHOP_LABELS.Supermarket,
   };
 }
 

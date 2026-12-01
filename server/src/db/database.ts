@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS pantry_items (
   name TEXT NOT NULL UNIQUE,
   normalized_name TEXT NOT NULL,
   category TEXT NOT NULL CHECK (category IN ('Sabzi & Herbs','Kirana & Grains','Dairy & Paneer','Masala Dabba & Oils','Proteins')),
-  shop_bucket TEXT NOT NULL CHECK (shop_bucket IN ('Sabzi Mandi','Kirana','Dairy','Quick-Commerce')),
+  shop_bucket TEXT NOT NULL CHECK (shop_bucket IN ('Sabzi Mandi','Kirana','Dairy','Quick-Commerce','Supermarket')),
   status TEXT NOT NULL DEFAULT 'plenty' CHECK (status IN ('plenty','low','out')),
   quantity_label TEXT NOT NULL DEFAULT '',
   is_perishable INTEGER NOT NULL DEFAULT 0,
@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS shopping_checklist (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ingredient_name TEXT NOT NULL,
   normalized_name TEXT NOT NULL UNIQUE,
-  shop_bucket TEXT NOT NULL CHECK (shop_bucket IN ('Sabzi Mandi','Kirana','Dairy','Quick-Commerce')),
+  item_type TEXT NOT NULL DEFAULT 'grocery' CHECK (item_type IN ('grocery','household')),
+  shop_bucket TEXT NOT NULL CHECK (shop_bucket IN ('Sabzi Mandi','Kirana','Dairy','Quick-Commerce','Supermarket')),
   pack_label TEXT NOT NULL DEFAULT '1 pack',
   estimated_inr INTEGER NOT NULL DEFAULT 40,
   source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('pantry_low','meal_plan','manual','chat')),
@@ -145,6 +146,56 @@ export function createDatabase(dbPath?: string): DatabaseSync {
 
   const schemaSql = loadSchemaSql();
   db.exec(schemaSql);
+
+  // Migrate existing shopping_checklist tables lacking item_type or 'Supermarket' bucket
+  const checklistMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'shopping_checklist'")
+    .get() as { sql?: string } | undefined;
+  if (checklistMeta?.sql && !checklistMeta.sql.includes("'Supermarket'")) {
+    const hasItemType = checklistMeta.sql.includes('item_type');
+    db.exec('BEGIN');
+    try {
+      db.exec(`
+        CREATE TABLE shopping_checklist_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ingredient_name TEXT NOT NULL,
+          normalized_name TEXT NOT NULL UNIQUE,
+          item_type TEXT NOT NULL DEFAULT 'grocery' CHECK (item_type IN ('grocery','household')),
+          shop_bucket TEXT NOT NULL CHECK (shop_bucket IN ('Sabzi Mandi','Kirana','Dairy','Quick-Commerce','Supermarket')),
+          pack_label TEXT NOT NULL DEFAULT '1 pack',
+          estimated_inr INTEGER NOT NULL DEFAULT 40,
+          source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('pantry_low','meal_plan','manual','chat')),
+          is_checked INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+      `);
+      if (hasItemType) {
+        db.exec(`
+          INSERT INTO shopping_checklist_new (id, ingredient_name, normalized_name, item_type, shop_bucket, pack_label, estimated_inr, source, is_checked, created_at)
+          SELECT id, ingredient_name, normalized_name, item_type, shop_bucket, pack_label, estimated_inr, source, is_checked, created_at FROM shopping_checklist;
+        `);
+      } else {
+        db.exec(`
+          INSERT INTO shopping_checklist_new (id, ingredient_name, normalized_name, shop_bucket, pack_label, estimated_inr, source, is_checked, created_at)
+          SELECT id, ingredient_name, normalized_name, shop_bucket, pack_label, estimated_inr, source, is_checked, created_at FROM shopping_checklist;
+        `);
+      }
+      db.exec('DROP TABLE shopping_checklist; ALTER TABLE shopping_checklist_new RENAME TO shopping_checklist;');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  } else {
+    const cols = db
+      .prepare('PRAGMA table_info(shopping_checklist)')
+      .all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'item_type')) {
+      db.exec(
+        "ALTER TABLE shopping_checklist ADD COLUMN item_type TEXT NOT NULL DEFAULT 'grocery' CHECK (item_type IN ('grocery','household'));",
+      );
+    }
+  }
 
   return db;
 }

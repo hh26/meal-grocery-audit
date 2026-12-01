@@ -1,31 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   Bot,
   Check,
-  Loader2,
-  Mic,
   Play,
   Settings,
-  Square,
+  Slash,
   Trash2,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import {
-  isBrowserSpeechSupported,
-  isWhisperCached,
-  listAudioInputDevices,
-  speakIndianEnglish,
-  startIndianSpeechRecognition,
-  startMicRecording,
-  stopSpeaking,
-  transcribeAudioWithWhisper,
-  type AudioInputDevice,
-  type BrowserSpeechSession,
-  type MicSession,
-} from '../lib/voiceEngine';
+  expandSmartText,
+  getSmartSuggestions,
+  type SmartSuggestionItem,
+} from '../lib/smartText';
 import type {
   ChatActionRecipe,
   ChatMessage,
@@ -73,25 +61,26 @@ export function ChatCopilotPanel({
 }: ChatCopilotPanelProps) {
   const [draft, setDraft] = useState('');
   const [clearing, setClearing] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [voiceProgress, setVoiceProgress] = useState<number | null>(null);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [autoSpeak, setAutoSpeak] = useState(false);
-  const [whisperCached, setWhisperCached] = useState(() => isWhisperCached());
-  const browserSpeechOk = isBrowserSpeechSupported();
-  const [voiceEngine, setVoiceEngine] = useState<'whisper' | 'indian_en'>(() =>
-    browserSpeechOk && navigator.onLine ? 'indian_en' : 'whisper',
-  );
-  const [micDevices, setMicDevices] = useState<AudioInputDevice[]>([]);
-  const [selectedMicId, setSelectedMicId] = useState<string>('');
-  const [activeMicLabel, setActiveMicLabel] = useState<string>('');
-  const [lastClipUrl, setLastClipUrl] = useState<string | null>(null);
-  const micSessionRef = useRef<MicSession | null>(null);
-  const speechSessionRef = useRef<BrowserSpeechSession | null>(null);
-  const draftBeforeSpeechRef = useRef('');
-  const lastSpokenIdRef = useRef<number | null>(null);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const suggestionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const suggestions = useMemo(
+    () => (dismissedSuggestions ? [] : getSmartSuggestions(draft, allRecipes)),
+    [dismissedSuggestions, draft, allRecipes],
+  );
+
+  useEffect(() => {
+    setActiveSuggestionIdx(0);
+  }, [draft]);
+
+  useEffect(() => {
+    if (suggestions.length > 0) {
+      suggestionRefs.current[activeSuggestionIdx]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeSuggestionIdx, suggestions.length]);
 
   useEffect(() => {
     if (open) {
@@ -100,24 +89,15 @@ export function ChatCopilotPanel({
   }, [messages.length, open, sending]);
 
   useEffect(() => {
-    if (!autoSpeak || messages.length === 0) return;
-    const latest = messages[messages.length - 1];
-    if (
-      latest.role === 'assistant' &&
-      latest.id !== lastSpokenIdRef.current
-    ) {
-      lastSpokenIdRef.current = latest.id;
-      speakIndianEnglish(latest.content);
+    if (!open) return;
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === 'Escape' && suggestions.length === 0) {
+        onClose();
+      }
     }
-  }, [messages, autoSpeak]);
-
-  useEffect(() => {
-    return () => {
-      micSessionRef.current?.cancel();
-      speechSessionRef.current?.stop();
-      stopSpeaking();
-    };
-  }, []);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose, suggestions.length]);
 
   if (!open) return null;
 
@@ -142,10 +122,53 @@ export function ChatCopilotPanel({
   }
 
   async function submitText(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    const expanded = expandSmartText(text);
+    if (!expanded || sending) return;
     setDraft('');
-    await onSendMessage(trimmed);
+    setDismissedSuggestions(false);
+    await onSendMessage(expanded);
+  }
+
+  async function applySuggestion(item: SmartSuggestionItem) {
+    setDismissedSuggestions(false);
+    if (item.autoSubmit) {
+      await submitText(item.applyText);
+      return;
+    }
+    setDraft(item.applyText);
+    inputRef.current?.focus();
+  }
+
+  function handleInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (suggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveSuggestionIdx((prev) => (prev + 1) % suggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveSuggestionIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const chosen = suggestions[activeSuggestionIdx] ?? suggestions[0];
+        if (chosen) void applySuggestion(chosen);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissedSuggestions(true);
+        return;
+      }
+    } else if (e.key === 'ArrowUp' && !draft.trim()) {
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      if (lastUser) {
+        e.preventDefault();
+        setDraft(lastUser.content);
+      }
+    }
   }
 
   async function handleFormSubmit(e: FormEvent) {
@@ -159,99 +182,6 @@ export function ChatCopilotPanel({
       await onClearHistory();
     } finally {
       setClearing(false);
-    }
-  }
-
-  async function handleToggleMic() {
-    if (transcribing || sending) return;
-    setVoiceError(null);
-
-    if (voiceEngine === 'indian_en' && browserSpeechOk) {
-      if (recording) {
-        speechSessionRef.current?.stop();
-        speechSessionRef.current = null;
-        setRecording(false);
-        return;
-      }
-      try {
-        draftBeforeSpeechRef.current = draft.trim();
-        const session = startIndianSpeechRecognition({
-          onInterim: (text) => {
-            const prefix = draftBeforeSpeechRef.current;
-            setDraft(prefix ? `${prefix} ${text}` : text);
-          },
-          onFinal: (text) => {
-            const prefix = draftBeforeSpeechRef.current;
-            setDraft(prefix ? `${prefix} ${text}` : text);
-          },
-          onError: (msg) => {
-            setVoiceError(msg);
-          },
-          onEnd: () => {
-            speechSessionRef.current = null;
-            setRecording(false);
-          },
-        });
-        speechSessionRef.current = session;
-        setRecording(true);
-      } catch (err) {
-        setVoiceError(
-          err instanceof Error ? err.message : 'Could not start Indian English speech.',
-        );
-      }
-      return;
-    }
-
-    if (recording) {
-      const session = micSessionRef.current;
-      micSessionRef.current = null;
-      setRecording(false);
-      if (!session) return;
-
-      setTranscribing(true);
-      try {
-        const blob = await session.stop();
-        if (lastClipUrl) URL.revokeObjectURL(lastClipUrl);
-        setLastClipUrl(URL.createObjectURL(blob));
-        const text = await transcribeAudioWithWhisper(blob, (info) => {
-          if (typeof info.progress === 'number') {
-            setVoiceProgress(info.progress);
-          }
-        });
-        setWhisperCached(true);
-        setVoiceProgress(null);
-        if (text) {
-          setDraft((prev) => (prev ? `${prev} ${text}` : text));
-        } else {
-          setVoiceError('No speech detected. Try speaking closer to the mic.');
-        }
-      } catch (err) {
-        setVoiceProgress(null);
-        setVoiceError(
-          err instanceof Error
-            ? err.message
-            : 'Offline Whisper transcription failed.',
-        );
-      } finally {
-        setTranscribing(false);
-      }
-      return;
-    }
-
-    try {
-      const session = await startMicRecording(selectedMicId || undefined);
-      micSessionRef.current = session;
-      setActiveMicLabel(session.deviceLabel);
-      setRecording(true);
-      void listAudioInputDevices().then((devs) => {
-        if (devs.length > 0) setMicDevices(devs);
-      });
-    } catch (err) {
-      setVoiceError(
-        err instanceof Error
-          ? err.message
-          : 'Microphone access denied or unavailable.',
-      );
     }
   }
 
@@ -276,29 +206,6 @@ export function ChatCopilotPanel({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !autoSpeak;
-              setAutoSpeak(next);
-              if (!next) stopSpeaking();
-            }}
-            title={autoSpeak ? 'Mute spoken replies' : 'Speak replies aloud (offline en-IN)'}
-            aria-label={autoSpeak ? 'Mute spoken replies' : 'Speak replies aloud'}
-            aria-pressed={autoSpeak}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
-              autoSpeak
-                ? 'bg-[#ECFCCB] text-[#365314]'
-                : 'text-[#575148] hover:text-[#1C1A17] hover:bg-[#F2ECE1]'
-            }`}
-          >
-            {autoSpeak ? (
-              <Volume2 className="w-4 h-4" strokeWidth={1.75} />
-            ) : (
-              <VolumeX className="w-4 h-4" strokeWidth={1.75} />
-            )}
-          </button>
-
           <button
             type="button"
             onClick={handleClear}
@@ -501,136 +408,72 @@ export function ChatCopilotPanel({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <span className="text-[#7A7267]">Voice Engine:</span>
-          <div className="inline-flex rounded-md border border-[#E4DDD0] bg-[#FFFFFF] p-0.5">
-            {browserSpeechOk && (
+        {suggestions.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Smart text suggestions"
+            className="rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] shadow-sm divide-y divide-[#F2ECE1] max-h-48 overflow-y-auto"
+          >
+            {suggestions.map((item, idx) => (
               <button
+                key={item.id}
+                ref={(el) => {
+                  suggestionRefs.current[idx] = el;
+                }}
                 type="button"
-                disabled={recording || transcribing}
-                onClick={() => setVoiceEngine('indian_en')}
-                className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
-                  voiceEngine === 'indian_en'
-                    ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                    : 'text-[#575148] hover:text-[#1C1A17]'
+                role="option"
+                aria-selected={idx === activeSuggestionIdx}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  void applySuggestion(item);
+                }}
+                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                  idx === activeSuggestionIdx
+                    ? 'bg-[#ECFCCB] text-[#365314]'
+                    : 'hover:bg-[#FAF7F2] text-[#1C1A17]'
                 }`}
               >
-                Indian EN (Live)
+                <span className="text-[12px] font-medium truncate">{item.label}</span>
+                {item.hint && (
+                  <span className="text-[11px] text-[#7A7267] truncate shrink-0 max-w-[48%]">
+                    {item.hint}
+                  </span>
+                )}
               </button>
-            )}
-            <button
-              type="button"
-              disabled={recording || transcribing}
-              onClick={() => setVoiceEngine('whisper')}
-              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
-                voiceEngine === 'whisper'
-                  ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                  : 'text-[#575148] hover:text-[#1C1A17]'
-              }`}
-            >
-              Whisper ONNX (Offline)
-            </button>
-          </div>
-        </div>
-
-        {recording && (
-          <div className="px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] border border-[#F5B5B5] text-[12px] text-[#991B1B] flex items-center justify-between">
-            <span>Listening… tap Stop when done speaking.</span>
-            <span className="w-2 h-2 rounded-full bg-[#B91C1C] animate-pulse" />
-          </div>
-        )}
-
-        {transcribing && (
-          <div className="px-2.5 py-1.5 rounded-lg bg-[#ECFCCB] border border-[#C4E88B] text-[12px] text-[#365314] flex items-center gap-2">
-            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" strokeWidth={2} />
-            <span>
-              {voiceProgress !== null
-                ? `Loading offline Whisper ONNX model… ${voiceProgress}%`
-                : 'Transcribing on-device with Whisper…'}
-            </span>
-          </div>
-        )}
-
-        {voiceError && (
-          <div className="px-2.5 py-1.5 rounded-lg bg-[#FEE2E2] border border-[#F5B5B5] text-[12px] text-[#7F1D1D]">
-            {voiceError}
-          </div>
-        )}
-
-        {(activeMicLabel || lastClipUrl || micDevices.length > 1) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#575148]">
-            <div className="flex items-center gap-1.5 min-w-0 truncate">
-              {micDevices.length > 1 ? (
-                <select
-                  value={selectedMicId}
-                  onChange={(e) => setSelectedMicId(e.target.value)}
-                  aria-label="Select microphone"
-                  className="h-6 max-w-[200px] rounded border border-[#E4DDD0] bg-[#FFFFFF] px-1.5 text-[11px] text-[#1C1A17]"
-                >
-                  <option value="">Default Mic</option>
-                  {micDevices.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="truncate">Mic: {activeMicLabel}</span>
-              )}
-            </div>
-            {lastClipUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  const audio = new Audio(lastClipUrl);
-                  void audio.play();
-                }}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4D7C0F] hover:underline shrink-0"
-              >
-                <Play className="w-3 h-3" strokeWidth={2} />
-                Play last clip
-              </button>
-            )}
+            ))}
           </div>
         )}
 
         <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleToggleMic}
-            disabled={sending || transcribing}
-            title={
-              recording
-                ? 'Stop recording & transcribe'
-                : whisperCached
-                  ? 'Offline Voice Input (Whisper ONNX ready)'
-                  : 'Voice Input (downloads ~40MB Whisper ONNX model once)'
-            }
-            aria-label={recording ? 'Stop recording' : 'Start voice input'}
+            onClick={() => {
+              setDismissedSuggestions(false);
+              setDraft((prev) => (prev.trim().startsWith('/') ? '' : '/'));
+              inputRef.current?.focus();
+            }}
+            disabled={sending}
+            title="Slash commands (/cook, /bought, /add, /swap, /plan)"
+            aria-label="Toggle slash commands"
             className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
-              recording
-                ? 'bg-[#B91C1C] border-[#B91C1C] text-[#FAF7F2]'
-                : 'bg-[#FFFFFF] border-[#E4DDD0] hover:border-[#4D7C0F] text-[#1C1A17]'
+              draft.trimStart().startsWith('/')
+                ? 'bg-[#ECFCCB] border-[#4D7C0F] text-[#365314]'
+                : 'bg-[#FFFFFF] border-[#E4DDD0] hover:border-[#4D7C0F] text-[#575148]'
             }`}
           >
-            {transcribing ? (
-              <Loader2 className="w-4 h-4 animate-spin text-[#4D7C0F]" strokeWidth={2} />
-            ) : recording ? (
-              <Square className="w-4 h-4 fill-current" strokeWidth={1.75} />
-            ) : (
-              <Mic className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-            )}
+            <Slash className="w-4 h-4" strokeWidth={2} />
           </button>
 
           <input
+            ref={inputRef}
             type="text"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              recording
-                ? 'Listening…'
-                : 'Ask or speak (e.g. "I bought 1kg vengayam")…'
-            }
+            onChange={(e) => {
+              setDismissedSuggestions(false);
+              setDraft(e.target.value);
+            }}
+            onKeyDown={handleInputKeyDown}
+            placeholder='Type / for commands, +milk to add, or ask anything…'
             aria-label="Message Kitchen Co-pilot"
             disabled={sending}
             className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
@@ -649,31 +492,20 @@ export function ChatCopilotPanel({
   );
 
   return (
-    <>
-      {/* Desktop Persistent Collapsible Right Rail */}
-      <aside
-        aria-label="Kitchen AI Co-pilot"
-        className="hidden lg:flex lg:flex-col lg:w-[372px] lg:shrink-0 lg:sticky lg:top-0 lg:h-[100dvh] border-l border-[#E4DDD0] z-30"
-      >
+    <div
+      className="fixed inset-0 z-50 flex flex-col justify-end md:flex-row md:justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Kitchen AI Co-pilot"
+    >
+      <div
+        className="fixed inset-0 bg-[#1C1A17]/30 transition-opacity"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside className="relative z-10 h-[86dvh] md:h-full w-full md:w-[400px] rounded-t-2xl md:rounded-none border-t md:border-t-0 md:border-l border-[#E4DDD0] overflow-hidden shadow-[-12px_0_32px_rgba(28,26,23,0.12)]">
         {panelBody}
       </aside>
-
-      {/* Mobile Slide-up Drawer */}
-      <div
-        className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Kitchen AI Co-pilot"
-      >
-        <div
-          className="fixed inset-0 bg-[#1C1A17]/35"
-          onClick={onClose}
-          aria-hidden="true"
-        />
-        <div className="relative z-10 h-[86dvh] w-full rounded-t-2xl border-t border-[#E4DDD0] overflow-hidden shadow-[0_-8px_24px_rgba(28,26,23,0.12)]">
-          {panelBody}
-        </div>
-      </div>
-    </>
+    </div>
   );
 }

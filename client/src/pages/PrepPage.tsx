@@ -25,9 +25,9 @@ type LeadTimeBucket =
   | 'Morning / Tiffin Prep';
 
 const BUCKET_ORDER: readonly LeadTimeBucket[] = [
-  'Weekend Batch Prep',
-  'Night Before',
   'Morning / Tiffin Prep',
+  'Night Before',
+  'Weekend Batch Prep',
 ];
 
 function classifyLeadTime(leadTime: string): LeadTimeBucket {
@@ -130,15 +130,15 @@ export function PrepPage({
     tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   return (
-    <div className="space-y-5">
-      {/* Header + Generate Button */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+    <div className="space-y-6">
+      {/* Calm Header + Generate Button */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display font-semibold text-[26px] sm:text-[30px] leading-tight text-[#1C1A17]">
-            Indian Meal Prep
+          <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
+            Meal Prep
           </h1>
-          <p className="mt-1 text-[14px] text-[#575148] max-w-[65ch]">
-            Consolidate soaking, bhuna gravy bases, batter fermentation, chutneys, and chopping from your meal plan.
+          <p className="mt-1 text-[14px] text-[#7A7267]">
+            {doneCount} of {tasks.length} tasks done ({completionPct}%)
           </p>
         </div>
 
@@ -146,33 +146,11 @@ export function PrepPage({
           type="button"
           onClick={handleGenerate}
           disabled={generating}
-          className="h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
+          className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
         >
           <Sparkles className="w-4 h-4" strokeWidth={1.75} />
           <span>{generating ? 'Generating…' : 'Generate Prep Plan'}</span>
         </button>
-      </div>
-
-      {/* Completion Progress Strip */}
-      <div className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-[14px] text-[#1C1A17]">
-          <Timer className="w-4 h-4 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
-          <span className="font-mono-data font-semibold">
-            {doneCount} of {tasks.length}
-          </span>
-          <span className="text-[#575148]">tasks ready</span>
-        </div>
-        <div className="flex items-center gap-3 flex-1 sm:max-w-xs">
-          <div className="flex-1 h-2 rounded-full bg-[#F2ECE1] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#4D7C0F] transition-all duration-200"
-              style={{ width: `${completionPct}%` }}
-            />
-          </div>
-          <span className="font-mono-data text-[12px] font-medium text-[#575148]">
-            {completionPct}%
-          </span>
-        </div>
       </div>
 
       {/* Category Filter Tabs */}
@@ -190,9 +168,9 @@ export function PrepPage({
               role="tab"
               aria-selected={active}
               onClick={() => setActiveCategory(category)}
-              className={`min-h-[38px] px-3.5 rounded-lg text-[13px] font-medium border transition-colors ${
+              className={`h-8 px-3 rounded-full text-[12px] font-medium border transition-colors ${
                 active
-                  ? 'bg-[#4D7C0F] text-[#FAF7F2] border-[#4D7C0F]'
+                  ? 'bg-[#1C1A17] text-[#FAF7F2] border-[#1C1A17]'
                   : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
               }`}
             >

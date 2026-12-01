@@ -7,6 +7,7 @@ import {
 } from './components/BulkUploadModal';
 import { ChatCopilotPanel } from './components/ChatCopilotPanel';
 import { CookModeModal } from './components/CookModeModal';
+import { FloatingCopilotBubble } from './components/FloatingCopilotBubble';
 import { LayoutShell, type ActiveTab } from './components/LayoutShell';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { RecipePreviewDrawer } from './components/RecipePreviewDrawer';
@@ -20,10 +21,7 @@ import {
   type CookFilterKey,
 } from './pages/CookNowPage';
 import { MealPlanPage } from './pages/MealPlanPage';
-import {
-  PantryPage,
-  type PantryStatusFilter,
-} from './pages/PantryPage';
+import { PantryPage, type PantryStatusFilter } from './pages/PantryPage';
 import { PrepPage } from './pages/PrepPage';
 import { ApiError, api } from './lib/api';
 import {
@@ -183,9 +181,7 @@ export function App() {
   const [cookModeRecipe, setCookModeRecipe] = useState<RecipeSuggestion | null>(null);
 
   // V5 AI Co-pilot, Settings & Custom Shop Names state
-  const [copilotOpen, setCopilotOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : false,
-  );
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatMode, setChatMode] = useState<ChatMode>('offline');
   const [chatLoading, setChatLoading] = useState(true);
@@ -874,25 +870,31 @@ export function App() {
       onToggleCopilot={() => setCopilotOpen((prev) => !prev)}
       onOpenSettings={() => setSettingsOpen(true)}
       rightPanel={
-        <ChatCopilotPanel
-          open={copilotOpen}
-          messages={chatMessages}
-          mode={chatMode}
-          loading={chatLoading}
-          sending={chatSending}
-          error={chatError}
-          allRecipes={allRecipes}
-          onClose={() => setCopilotOpen(false)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSendMessage={handleSendChatMessage}
-          onClearHistory={handleClearChatHistory}
-          onOpenRecipe={(recipe) => {
-            void handleSelectRecipe(recipe);
-          }}
-          onStartCookMode={(recipe) => {
-            void handleStartCookMode(recipe);
-          }}
-        />
+        <>
+          <FloatingCopilotBubble
+            open={copilotOpen}
+            onOpen={() => setCopilotOpen(true)}
+          />
+          <ChatCopilotPanel
+            open={copilotOpen}
+            messages={chatMessages}
+            mode={chatMode}
+            loading={chatLoading}
+            sending={chatSending}
+            error={chatError}
+            allRecipes={allRecipes}
+            onClose={() => setCopilotOpen(false)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onSendMessage={handleSendChatMessage}
+            onClearHistory={handleClearChatHistory}
+            onOpenRecipe={(recipe) => {
+              void handleSelectRecipe(recipe);
+            }}
+            onStartCookMode={(recipe) => {
+              void handleStartCookMode(recipe);
+            }}
+          />
+        </>
       }
     >
       {/* Non-blocking Personalization Prompt Banner */}

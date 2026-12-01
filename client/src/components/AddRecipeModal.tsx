@@ -663,8 +663,24 @@ export function AddRecipeModal({
                   const rowOptions = ingredientOptions.filter(
                     (opt) => !selectedNames.has(opt.label.trim().toLowerCase()),
                   );
+                  const isKnownInPantry = pantryItems.some(
+                    (p) => p.name.trim().toLowerCase() === ing.name.trim().toLowerCase(),
+                  );
+                  const showBucketPicker = Boolean(ing.name.trim()) && !isKnownInPantry;
+                  const baseUnits = ['g', 'kg', 'ml', 'L', 'cup', 'tbsp', 'tsp', 'pcs', 'bunch', 'pinch', 'to taste'];
+                  const unitChoices =
+                    ing.unit && !baseUnits.includes(ing.unit)
+                      ? [ing.unit, ...baseUnits]
+                      : baseUnits;
                   return (
-                  <div key={idx} className="grid grid-cols-1 sm:grid-cols-[minmax(0,2.5fr)_minmax(0,0.55fr)_minmax(0,0.7fr)_minmax(0,1.25fr)_auto] gap-2 items-center">
+                  <div
+                    key={idx}
+                    className={`grid grid-cols-1 gap-2 items-center ${
+                      showBucketPicker
+                        ? 'sm:grid-cols-[minmax(0,2.5fr)_minmax(0,0.55fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_auto]'
+                        : 'sm:grid-cols-[minmax(0,2.8fr)_minmax(0,0.6fr)_minmax(0,0.9fr)_auto]'
+                    }`}
+                  >
                     <div className="min-w-0 w-full">
                       <SearchableCombobox
                         value={ing.name}
@@ -677,7 +693,7 @@ export function AddRecipeModal({
                                 ...row,
                                 name: opt.label,
                                 shopBucket: opt.data?.shopBucket ?? row.shopBucket,
-                                unit: row.unit || opt.data?.unit || '',
+                                unit: row.unit || opt.data?.unit || 'g',
                               };
                             }),
                           );
@@ -697,24 +713,27 @@ export function AddRecipeModal({
                       placeholder="1"
                       className="min-w-0 w-full h-9 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
                     />
-                    <input
-                      type="text"
-                      value={ing.unit}
-                      onChange={(e) => updateIngredient(idx, 'unit', e.target.value)}
-                      placeholder="cup"
-                      className="min-w-0 w-full h-9 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
-                    />
                     <SelectField
-                      value={ing.shopBucket}
-                      onChange={(val) => updateIngredient(idx, 'shopBucket', val as ShopBucket)}
-                      options={SHOP_BUCKETS.map((b) => ({
-                        value: b,
-                        label: getShopLabel(b, shopLabels),
-                      }))}
-                      ariaLabel={`Shop bucket for ingredient ${idx + 1}`}
+                      value={ing.unit || 'g'}
+                      onChange={(val) => updateIngredient(idx, 'unit', val)}
+                      options={unitChoices.map((u) => ({ value: u, label: u }))}
+                      ariaLabel={`Unit for ingredient ${idx + 1}`}
                       heightClass="h-9"
                       textSizeClass="text-[12px]"
                     />
+                    {showBucketPicker && (
+                      <SelectField
+                        value={ing.shopBucket}
+                        onChange={(val) => updateIngredient(idx, 'shopBucket', val as ShopBucket)}
+                        options={SHOP_BUCKETS.map((b) => ({
+                          value: b,
+                          label: getShopLabel(b, shopLabels),
+                        }))}
+                        ariaLabel={`Shop bucket for new ingredient ${idx + 1}`}
+                        heightClass="h-9"
+                        textSizeClass="text-[12px]"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() => removeIngredient(idx)}

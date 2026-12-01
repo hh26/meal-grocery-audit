@@ -98,7 +98,7 @@ export function runOfflineChatFallback(
     };
   }
 
-  if (/(?:generate|build|refresh)\s+(?:my\s+)?(?:meal\s+)?prep\s*(?:tasks|plan)?/i.test(trimmed)) {
+  if (/(?:generate|build|refresh)\s+(?:my\s+)?(?:(?:meal|batch)\s+)?prep\s*(?:tasks|plan)?/i.test(trimmed)) {
     const tasks = generatePrepTasks(db);
     ctx.mutated.prep = true;
     ctx.actions.push({
@@ -129,11 +129,13 @@ export function runOfflineChatFallback(
     };
   }
 
-  // 4. Add to checklist: "add 1L milk and bhindi to list"
+  // 4. Add to checklist: "add 1L milk and bhindi to list", "+1L milk, bhindi", "need milk"
   const checklistMatch =
     trimmed.match(
       /^(?:please\s+)?(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping\s+)?(?:list|checklist)\b/i
-    ) ?? trimmed.match(/^(?:need\s+to\s+buy|to\s+buy)\s+(.+)/i);
+    ) ??
+    trimmed.match(/^(?:need\s+to\s+buy|to\s+buy|need)\s+(.+)/i) ??
+    trimmed.match(/^\+\s*(.+)/);
 
   if (checklistMatch) {
     const parsed = parseIngredientList(checklistMatch[1]);

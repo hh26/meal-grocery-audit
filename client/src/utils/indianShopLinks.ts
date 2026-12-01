@@ -1,5 +1,5 @@
 export interface QuickCommerceLink {
-  id: 'blinkit' | 'zepto' | 'instamart' | 'bigbasket';
+  id: 'blinkit' | 'zepto' | 'instamart' | 'bigbasket' | 'amazon_fresh';
   label: string;
   url: string;
 }
@@ -26,6 +26,11 @@ export function getQuickCommerceLinks(query: string): QuickCommerceLink[] {
       id: 'bigbasket',
       label: 'BigBasket',
       url: `https://www.bigbasket.com/ps/?q=${q}`,
+    },
+    {
+      id: 'amazon_fresh',
+      label: 'Amazon Fresh',
+      url: `https://www.amazon.in/s?k=${q}&almBrandId=ctnow`,
     },
   ];
 }

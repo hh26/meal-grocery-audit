@@ -178,6 +178,7 @@ function normalizeChecklistItem(raw: Record<string, unknown>): ChecklistItem {
     id: Number(raw.id ?? 0),
     ingredient_name: String(raw.ingredient_name ?? ''),
     normalized_name: String(raw.normalized_name ?? ''),
+    item_type: raw.item_type === 'household' ? 'household' : 'grocery',
     shop_bucket: String(raw.shop_bucket ?? 'Kirana') as ShopBucket,
     pack_label: String(raw.pack_label ?? '1 pack'),
     estimated_inr: Number(raw.estimated_inr ?? 40),

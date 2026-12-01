@@ -22,7 +22,11 @@ import {
 } from '../types.js';
 import { getMealPlan, getProfile, updateMealPlanSlot } from './mealPlanService.js';
 import { INDIAN_INGREDIENT_ALIASES, scoreRecipes } from './pantryMatchService.js';
-import { addChecklistItem, getChecklist } from './shopSyncService.js';
+import {
+  addChecklistItem,
+  getChecklist,
+  inferChecklistItemType,
+} from './shopSyncService.js';
 
 export interface ToolContext {
   actions: ChatAction[];
@@ -424,14 +428,21 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
         typeof entry.ingredient_name === 'string' ? entry.ingredient_name.trim() : '';
       if (!rawName) continue;
 
-      const pantryExisting = findPantryRowByName(db, rawName);
+      const itemType =
+        entry.item_type === 'household' || entry.item_type === 'grocery'
+          ? entry.item_type
+          : inferChecklistItemType(rawName);
+      const pantryExisting =
+        itemType === 'grocery' ? findPantryRowByName(db, rawName) : undefined;
       const inferred = inferCategoryAndBucket(rawName);
       const shopBucket = SHOP_BUCKETS.includes(entry.shop_bucket as ShopBucket)
         ? (entry.shop_bucket as ShopBucket)
-        : (pantryExisting?.shop_bucket ?? inferred.shopBucket);
+        : (pantryExisting?.shop_bucket ??
+          (itemType === 'household' ? 'Supermarket' : inferred.shopBucket));
 
       const result = addChecklistItem(db, {
         ingredient_name: pantryExisting?.name ?? rawName,
+        item_type: itemType,
         shop_bucket: shopBucket,
         pack_label:
           typeof entry.pack_label === 'string' && entry.pack_label.trim()
@@ -440,7 +451,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
         estimated_inr:
           typeof entry.estimated_inr === 'number' && entry.estimated_inr >= 0
             ? Math.round(entry.estimated_inr)
-            : pantryExisting?.estimated_inr ?? 40,
+            : pantryExisting?.estimated_inr ?? (itemType === 'household' ? 120 : 40),
         source: 'chat',
       });
       added.push(result.item);

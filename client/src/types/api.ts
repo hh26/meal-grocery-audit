@@ -9,7 +9,8 @@ export type ShopBucket =
   | 'Sabzi Mandi'
   | 'Kirana'
   | 'Dairy'
-  | 'Quick-Commerce';
+  | 'Quick-Commerce'
+  | 'Supermarket';
 
 export type PantryStatus = 'plenty' | 'low' | 'out';
 
@@ -174,11 +175,13 @@ export interface UpdateMealPlanSlotInput {
 }
 
 export type ChecklistSource = 'pantry_low' | 'meal_plan' | 'manual' | 'chat';
+export type ChecklistItemType = 'grocery' | 'household';
 
 export interface ChecklistItem {
   id: number;
   ingredient_name: string;
   normalized_name: string;
+  item_type: ChecklistItemType;
   shop_bucket: ShopBucket;
   pack_label: string;
   estimated_inr: number;
@@ -202,6 +205,7 @@ export interface ChecklistResponse {
 
 export interface AddChecklistItemInput {
   ingredient_name: string;
+  item_type?: ChecklistItemType;
   shop_bucket?: ShopBucket;
   pack_label?: string;
   estimated_inr?: number;
@@ -210,6 +214,7 @@ export interface AddChecklistItemInput {
 
 export interface UpdateChecklistItemInput {
   is_checked?: boolean;
+  item_type?: ChecklistItemType;
   pack_label?: string;
   shop_bucket?: ShopBucket;
   estimated_inr?: number;

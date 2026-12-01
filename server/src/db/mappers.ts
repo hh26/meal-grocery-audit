@@ -120,6 +120,7 @@ export interface ChecklistItemRow {
   id: number;
   ingredient_name: string;
   normalized_name: string;
+  item_type?: 'grocery' | 'household';
   shop_bucket: ShopBucket;
   pack_label: string;
   estimated_inr: number;
@@ -133,6 +134,7 @@ export function mapChecklistRow(row: ChecklistItemRow): ChecklistItem {
     id: row.id,
     ingredient_name: row.ingredient_name,
     normalized_name: row.normalized_name,
+    item_type: row.item_type === 'household' ? 'household' : 'grocery',
     shop_bucket: row.shop_bucket,
     pack_label: row.pack_label,
     estimated_inr: row.estimated_inr,

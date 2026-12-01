@@ -2,11 +2,13 @@ import { useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   Clock,
+  MoreHorizontal,
   PackagePlus,
   Plus,
   RefreshCw,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   PantryCategory,
@@ -203,6 +205,8 @@ export function PantryPage({
   const [editingQtyId, setEditingQtyId] = useState<number | null>(null);
   const [editingQtyValue, setEditingQtyValue] = useState('');
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const existingNamesSet = useMemo(
     () => new Set(items.map((i) => i.name.trim().toLowerCase())),
@@ -445,42 +449,77 @@ export function PantryPage({
   ];
 
   return (
-    <div className="space-y-5">
-      {/* Header + Prominent Masala Dabba One-Tap */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+    <div className="space-y-6">
+      {/* Calm Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display font-semibold text-[26px] sm:text-[30px] leading-tight text-[#1C1A17]">
-            Kitchen Pantry
+          <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
+            Pantry
           </h1>
-          <p className="mt-1 text-[14px] text-[#575148] max-w-[65ch]">
-            Track practical stock levels across your spice box, fridge, and grocery shelf.
+          <p className="mt-1 text-[14px] text-[#7A7267]">
+            {summary.total} tracked · {summary.low} running low · {summary.useSoon} use soon
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onBulkUpload && (
-            <button
-              type="button"
-              onClick={onBulkUpload}
-              className="h-10 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <Upload className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-              <span>Bulk Upload</span>
-            </button>
-          )}
+        <div className="flex items-center gap-2 shrink-0 relative">
           <button
             type="button"
-            onClick={handleStockDabba}
-            disabled={stockingDabba}
-            className="h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
+            onClick={() => setAddOpen((prev) => !prev)}
+            aria-expanded={addOpen}
+            className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
-            <PackagePlus className="w-4 h-4" strokeWidth={1.75} />
-            <span>
-              {stockingDabba
-                ? 'Stocking Spice Box…'
-                : 'Stock Spice Box (14 Staples)'}
-            </span>
+            {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
+            <span>{addOpen ? 'Close' : 'Add Item'}</span>
           </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label="More pantry actions"
+              aria-expanded={menuOpen}
+              className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
+            >
+              <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
+            {menuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-10"
+                  onClick={() => setMenuOpen(false)}
+                  aria-hidden="true"
+                />
+                <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
+                  <button
+                    type="button"
+                    disabled={stockingDabba}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void handleStockDabba();
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <PackagePlus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+                    <span>{stockingDabba ? 'Stocking Spice Box…' : 'Stock Masala Dabba (14)'}</span>
+                  </button>
+                  {onBulkUpload && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onBulkUpload();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#575148]" strokeWidth={1.75} />
+                      <span>Bulk Upload Items</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -491,7 +530,8 @@ export function PantryPage({
         </div>
       )}
 
-      {/* Quick-Add Indian Ingredient Bar */}
+      {/* On-demand Quick-Add Ingredient Panel */}
+      {addOpen && (
       <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] p-4 sm:p-5 space-y-4">
         <form
           onSubmit={handleAddSubmit}
@@ -642,35 +682,10 @@ export function PantryPage({
           })}
         </div>
       </section>
+      )}
 
-      {/* Category & Status Filters */}
-      <div className="space-y-2.5">
-        <div
-          className="flex flex-wrap items-center gap-1.5"
-          role="tablist"
-          aria-label="Pantry category filter"
-        >
-          {PANTRY_CATEGORIES.map((cat) => {
-            const active = activeCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onCategoryChange(cat)}
-                className={`h-9 px-3.5 rounded-lg text-[13px] font-medium border transition-colors ${
-                  active
-                    ? 'bg-[#4D7C0F] text-[#FAF7F2] border-[#4D7C0F]'
-                    : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
-                }`}
-              >
-                {getCategoryDisplayLabel(cat)}
-              </button>
-            );
-          })}
-        </div>
-
+      {/* Single Slim Filter Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           className="flex flex-wrap items-center gap-1.5"
           role="group"
@@ -684,19 +699,33 @@ export function PantryPage({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onStatusChange(st.key)}
-                className={`h-8 px-3 rounded-md text-[12px] font-medium border inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-8 px-3 rounded-full text-[12px] font-medium border inline-flex items-center gap-1.5 transition-colors ${
                   active
-                    ? 'bg-[#F2ECE1] text-[#1C1A17] border-[#D0C6B4] font-semibold'
-                    : 'bg-transparent text-[#575148] border-transparent hover:bg-[#F2ECE1]/60 hover:text-[#1C1A17]'
+                    ? 'bg-[#1C1A17] text-[#FAF7F2] border-[#1C1A17]'
+                    : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
                 }`}
               >
                 <span>{st.label}</span>
-                <span className="font-mono-data text-[11px] text-[#575148]">
+                <span className="font-mono-data text-[11px] opacity-75">
                   {st.count}
                 </span>
               </button>
             );
           })}
+        </div>
+
+        <div className="w-48">
+          <SelectField
+            value={activeCategory}
+            onChange={(val) => onCategoryChange(val as 'All' | PantryCategory)}
+            options={PANTRY_CATEGORIES.map((cat) => ({
+              value: cat,
+              label: cat === 'All' ? 'All Categories' : getCategoryDisplayLabel(cat),
+            }))}
+            ariaLabel="Filter by pantry category"
+            heightClass="h-8"
+            textSizeClass="text-[12px]"
+          />
         </div>
       </div>
 

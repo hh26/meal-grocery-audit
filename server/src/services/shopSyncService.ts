@@ -11,6 +11,7 @@ import {
   SHOP_BUCKETS,
   normalizeName,
   type ChecklistItem,
+  type ChecklistItemType,
   type ChecklistResponse,
   type ChecklistSource,
   type ChecklistTotals,
@@ -22,6 +23,7 @@ import { getShopLabels } from './settingsService.js';
 
 export interface AddChecklistItemInput {
   ingredient_name: string;
+  item_type?: ChecklistItemType;
   shop_bucket?: ShopBucket;
   pack_label?: string;
   estimated_inr?: number;
@@ -30,9 +32,55 @@ export interface AddChecklistItemInput {
 
 export interface UpdateChecklistItemInput {
   is_checked?: boolean;
+  item_type?: ChecklistItemType;
   pack_label?: string;
   shop_bucket?: ShopBucket;
   estimated_inr?: number;
+}
+
+const HOUSEHOLD_KEYWORDS = [
+  'shampoo',
+  'conditioner',
+  'detergent',
+  'surf',
+  'ariel',
+  'tide',
+  'vim',
+  'dishwash',
+  'dish wash',
+  'soap',
+  'body wash',
+  'face wash',
+  'toothpaste',
+  'toothbrush',
+  'tissue',
+  'toilet paper',
+  'paper towel',
+  'harpic',
+  'phenyl',
+  'floor cleaner',
+  'glass cleaner',
+  'garbage bag',
+  'trash bag',
+  'aluminium foil',
+  'aluminum foil',
+  'cling film',
+  'sanitizer',
+  'handwash',
+  'hand wash',
+  'bleach',
+  'sponge',
+  'scrubber',
+  'mop',
+  'mosquito',
+  'fabric softener',
+] as const;
+
+export function inferChecklistItemType(name: string): ChecklistItemType {
+  const lower = name.toLowerCase();
+  return HOUSEHOLD_KEYWORDS.some((kw) => lower.includes(kw))
+    ? 'household'
+    : 'grocery';
 }
 
 const BUCKET_TO_CATEGORY: Record<ShopBucket, PantryCategory> = {
@@ -40,6 +88,7 @@ const BUCKET_TO_CATEGORY: Record<ShopBucket, PantryCategory> = {
   Dairy: 'Dairy & Paneer',
   Kirana: 'Kirana & Grains',
   'Quick-Commerce': 'Proteins',
+  Supermarket: 'Kirana & Grains',
 };
 
 function computeTotals(allItems: ChecklistItem[]): ChecklistTotals {
@@ -111,16 +160,21 @@ export function addChecklistItem(
     )
     .get(norm, input.ingredient_name) as unknown as ChecklistItemRow | undefined;
 
+  const resolvedType: ChecklistItemType =
+    input.item_type ?? inferChecklistItemType(input.ingredient_name);
+
   if (existing) {
     db.prepare(`
       UPDATE shopping_checklist
-      SET shop_bucket = ?,
+      SET item_type = ?,
+          shop_bucket = ?,
           pack_label = ?,
           estimated_inr = ?,
           source = ?,
           is_checked = 0
       WHERE id = ?
     `).run(
+      input.item_type ?? existing.item_type ?? resolvedType,
       input.shop_bucket ?? existing.shop_bucket,
       input.pack_label ?? existing.pack_label,
       input.estimated_inr ?? existing.estimated_inr,
@@ -134,24 +188,29 @@ export function addChecklistItem(
     return { item: mapChecklistRow(updated), created: false };
   }
 
-  // Infer defaults from pantry if known
-  const pantryMatch = db
-    .prepare('SELECT * FROM pantry_items WHERE normalized_name = ? OR LOWER(name) = LOWER(?)')
-    .get(norm, input.ingredient_name) as unknown as PantryItemRow | undefined;
+  // Infer defaults from pantry if known (only for grocery items)
+  const pantryMatch =
+    resolvedType === 'grocery'
+      ? (db
+          .prepare('SELECT * FROM pantry_items WHERE normalized_name = ? OR LOWER(name) = LOWER(?)')
+          .get(norm, input.ingredient_name) as unknown as PantryItemRow | undefined)
+      : undefined;
 
   const shopBucket: ShopBucket =
-    input.shop_bucket ?? pantryMatch?.shop_bucket ?? 'Kirana';
+    input.shop_bucket ??
+    pantryMatch?.shop_bucket ??
+    (resolvedType === 'household' ? 'Supermarket' : 'Kirana');
   const packLabel = input.pack_label ?? pantryMatch?.default_pack ?? '1 pack';
-  const estimatedInr = input.estimated_inr ?? pantryMatch?.estimated_inr ?? 40;
+  const estimatedInr = input.estimated_inr ?? pantryMatch?.estimated_inr ?? (resolvedType === 'household' ? 120 : 40);
   const source: ChecklistSource = input.source ?? 'manual';
 
   const info = db
     .prepare(`
       INSERT INTO shopping_checklist (
-        ingredient_name, normalized_name, shop_bucket, pack_label, estimated_inr, source, is_checked
-      ) VALUES (?, ?, ?, ?, ?, ?, 0)
+        ingredient_name, normalized_name, item_type, shop_bucket, pack_label, estimated_inr, source, is_checked
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
     `)
-    .run(input.ingredient_name.trim(), norm, shopBucket, packLabel, estimatedInr, source);
+    .run(input.ingredient_name.trim(), norm, resolvedType, shopBucket, packLabel, estimatedInr, source);
 
   const created = db
     .prepare('SELECT * FROM shopping_checklist WHERE id = ?')
@@ -173,12 +232,14 @@ export function updateChecklistItem(
   db.prepare(`
     UPDATE shopping_checklist
     SET is_checked = ?,
+        item_type = ?,
         pack_label = ?,
         shop_bucket = ?,
         estimated_inr = ?
     WHERE id = ?
   `).run(
     patch.is_checked !== undefined ? Number(patch.is_checked) : existing.is_checked,
+    patch.item_type ?? existing.item_type ?? 'grocery',
     patch.pack_label ?? existing.pack_label,
     patch.shop_bucket ?? existing.shop_bucket,
     patch.estimated_inr ?? existing.estimated_inr,
@@ -327,6 +388,12 @@ export function completePurchaseAndRestock(db: DatabaseSync): {
     `);
 
     for (const row of checkedRows) {
+      // Household items are cleared from the checklist without polluting food pantry_items
+      if (row.item_type === 'household') {
+        restockedCount += 1;
+        continue;
+      }
+
       const existingPantry = findPantry.get(
         row.normalized_name,
         row.ingredient_name
@@ -378,12 +445,24 @@ export function generateWhatsAppText(db: DatabaseSync): string {
   const lines: string[] = ['*OneStopMealPrep Grocery List*', ''];
   let totalInr = 0;
 
+  const groceryItems = unchecked.filter((i) => i.item_type !== 'household');
+  const householdItems = unchecked.filter((i) => i.item_type === 'household');
+
   for (const bucket of SHOP_BUCKETS) {
-    const bucketItems = unchecked.filter((i) => i.shop_bucket === bucket);
+    const bucketItems = groceryItems.filter((i) => i.shop_bucket === bucket);
     if (bucketItems.length === 0) continue;
 
     lines.push(`*${shopLabels[bucket] ?? bucket}*`);
     for (const item of bucketItems) {
+      totalInr += item.estimated_inr;
+      lines.push(`- ${item.ingredient_name} (${item.pack_label}) — ~₹${item.estimated_inr}`);
+    }
+    lines.push('');
+  }
+
+  if (householdItems.length > 0) {
+    lines.push('*Household & Personal Care*');
+    for (const item of householdItems) {
       totalInr += item.estimated_inr;
       lines.push(`- ${item.ingredient_name} (${item.pack_label}) — ~₹${item.estimated_inr}`);
     }

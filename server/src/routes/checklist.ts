@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { CHECKLIST_SOURCES, SHOP_BUCKETS } from '../types.js';
+import { CHECKLIST_ITEM_TYPES, CHECKLIST_SOURCES, SHOP_BUCKETS } from '../types.js';
 import {
   addChecklistItem,
   completePurchaseAndRestock,
@@ -14,6 +14,7 @@ import {
 
 const createChecklistSchema = z.object({
   ingredient_name: z.string().trim().min(1, 'Ingredient name is required').max(120),
+  item_type: z.enum(CHECKLIST_ITEM_TYPES).optional(),
   shop_bucket: z.enum(SHOP_BUCKETS).optional(),
   pack_label: z.string().trim().min(1).max(60).optional(),
   estimated_inr: z.number().int().min(0).max(50000).optional(),
@@ -23,6 +24,7 @@ const createChecklistSchema = z.object({
 const patchChecklistSchema = z
   .object({
     is_checked: z.boolean().optional(),
+    item_type: z.enum(CHECKLIST_ITEM_TYPES).optional(),
     pack_label: z.string().trim().min(1).max(60).optional(),
     shop_bucket: z.enum(SHOP_BUCKETS).optional(),
     estimated_inr: z.number().int().min(0).max(50000).optional(),

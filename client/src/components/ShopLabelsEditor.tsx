@@ -16,9 +16,10 @@ interface ShopLabelsEditorProps {
 
 const BUCKET_HINTS: Record<ShopBucket, string> = {
   'Sabzi Mandi': 'Fresh vegetables & herbs (e.g. Vegetable Shop, Farmers Market)',
-  Kirana: 'Grains, dals & staples (e.g. Grocery Store, Supermarket)',
+  Kirana: 'Grains, dals & staples (e.g. Grocery Store, Kirana)',
   Dairy: 'Milk, curd & paneer (e.g. Milk & Dairy, Aavin)',
   'Quick-Commerce': 'Instant delivery apps (e.g. Quick Delivery, Blinkit, Zepto)',
+  Supermarket: 'Household, toiletries & bulk items (e.g. Supermarket, Hypermarket)',
 };
 
 export function ShopLabelsEditor({
