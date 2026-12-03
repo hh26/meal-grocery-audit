@@ -15,14 +15,18 @@ import {
 } from '../types.js';
 import { asyncRoute } from '../utils/asyncRoute.js';
 
+const booleanOrBit = z
+  .union([z.boolean(), z.literal(0), z.literal(1)])
+  .transform((v) => Boolean(v));
+
 const createPantrySchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
   category: z.enum(PANTRY_CATEGORIES),
   shop_bucket: z.enum(SHOP_BUCKETS),
   status: z.enum(PANTRY_STATUSES).optional().default('plenty'),
   quantity_label: z.string().trim().max(80).optional().default(''),
-  is_perishable: z.boolean().optional().default(false),
-  use_soon: z.boolean().optional().default(false),
+  is_perishable: booleanOrBit.optional().default(false),
+  use_soon: booleanOrBit.optional().default(false),
   estimated_inr: z.number().int().min(0).max(50000).optional().default(40),
   default_pack: z.string().trim().min(1).max(60).optional().default('250g'),
   brand: z.string().trim().max(80).optional().default(''),

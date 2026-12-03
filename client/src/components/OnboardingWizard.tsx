@@ -184,7 +184,12 @@ export function OnboardingWizard({
         const chosen = catalogItems.filter((i) => selectedPantryNames.has(i.name));
         if (chosen.length > 0) {
           await api.bulkUploadPantry({
-            items: chosen.map((i) => ({ ...i, status: 'plenty' })),
+            items: chosen.map((i) => ({
+              ...i,
+              status: 'plenty',
+              is_perishable: Boolean(i.is_perishable),
+              use_soon: Boolean(i.use_soon),
+            })),
             mode: 'skip_duplicates',
           });
         }
