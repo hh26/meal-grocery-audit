@@ -1,8 +1,10 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { DAYS_OF_WEEK } from '../types.js';
+import type { DbClient } from '../db/dbClient.js';
+import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { getProfile, updateProfile } from '../services/mealPlanService.js';
+import { DAYS_OF_WEEK } from '../types.js';
+import { asyncRoute } from '../utils/asyncRoute.js';
 
 const updateProfileSchema = z.object({
   servings: z.number().int().min(1).max(12).optional(),
@@ -15,24 +17,32 @@ const updateProfileSchema = z.object({
   onboarding_completed: z.boolean().optional(),
 });
 
-export function createProfileRouter(db: DatabaseSync): Router {
+export function createProfileRouter(db: DbClient): Router {
   const router = Router();
 
-  router.get('/', (_req, res) => {
-    const profile = getProfile(db);
-    res.json({ profile });
-  });
+  router.get(
+    '/',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const profile = await getProfile(db, householdId);
+      res.json({ profile });
+    })
+  );
 
-  router.put('/', (req, res) => {
-    const parsed = updateProfileSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid profile payload', details: parsed.error.flatten() });
-      return;
-    }
+  router.put(
+    '/',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = updateProfileSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid profile payload', details: parsed.error.flatten() });
+        return;
+      }
 
-    const profile = updateProfile(db, parsed.data);
-    res.json({ profile });
-  });
+      const profile = await updateProfile(db, householdId, parsed.data);
+      res.json({ profile });
+    })
+  );
 
   return router;
 }

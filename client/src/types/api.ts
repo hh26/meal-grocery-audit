@@ -18,6 +18,8 @@ export interface PantryItem {
   id: number;
   name: string;
   normalized_name: string;
+  search_name?: string;
+  brand?: string;
   category: PantryCategory;
   shop_bucket: ShopBucket;
   status: PantryStatus;
@@ -53,6 +55,7 @@ export interface UpsertPantryInput {
   use_soon?: boolean;
   estimated_inr?: number;
   default_pack?: string;
+  brand?: string;
 }
 
 export interface PatchPantryInput {
@@ -63,6 +66,7 @@ export interface PatchPantryInput {
   shop_bucket?: ShopBucket;
   estimated_inr?: number;
   default_pack?: string;
+  brand?: string;
 }
 
 export interface RecipeIngredient {
@@ -107,6 +111,8 @@ export interface RecipeSuggestion {
   servings: number;
   protein_grams: number;
   calories: number;
+  dish_role?: 'main' | 'side';
+  is_favorite?: boolean;
   ingredients: RecipeIngredient[];
   steps: RecipeStep[];
   prep_tasks: RecipePrepTask[];
@@ -154,6 +160,16 @@ export interface UpdateKitchenProfileInput {
   onboarding_completed?: boolean;
 }
 
+export interface MealPlanDish {
+  id: number;
+  slot_id: number;
+  recipe_id: number | null;
+  custom_title: string | null;
+  is_cooked: boolean;
+  position: number;
+  recipe: RecipeSuggestion | null;
+}
+
 export interface MealPlanSlotWithRecipe {
   id: number;
   day_of_week: DayOfWeek;
@@ -163,6 +179,7 @@ export interface MealPlanSlotWithRecipe {
   is_locked: boolean;
   is_cooked: boolean;
   recipe: RecipeSuggestion | null;
+  dishes?: MealPlanDish[];
 }
 
 export interface UpdateMealPlanSlotInput {
@@ -181,6 +198,8 @@ export interface ChecklistItem {
   id: number;
   ingredient_name: string;
   normalized_name: string;
+  search_name?: string;
+  brand?: string;
   item_type: ChecklistItemType;
   shop_bucket: ShopBucket;
   pack_label: string;
@@ -198,13 +217,25 @@ export interface ChecklistTotals {
   byBucket: Record<string, { count: number; inr: number }>;
 }
 
+export interface HouseholdCatalogItem {
+  id: number;
+  name: string;
+  normalized_name: string;
+  brand: string;
+  default_pack: string;
+  estimated_inr: number;
+  shop_bucket: ShopBucket;
+}
+
 export interface ChecklistResponse {
   items: ChecklistItem[];
   totals: ChecklistTotals;
+  householdCatalog?: HouseholdCatalogItem[];
 }
 
 export interface AddChecklistItemInput {
   ingredient_name: string;
+  brand?: string;
   item_type?: ChecklistItemType;
   shop_bucket?: ShopBucket;
   pack_label?: string;
@@ -214,6 +245,7 @@ export interface AddChecklistItemInput {
 
 export interface UpdateChecklistItemInput {
   is_checked?: boolean;
+  brand?: string;
   item_type?: ChecklistItemType;
   pack_label?: string;
   shop_bucket?: ShopBucket;

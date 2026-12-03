@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import {
   mapPantryRow,
   mapProfileRow,
@@ -112,7 +112,7 @@ export function buildPantryLookup(pantryItems: PantryItem[]): Map<string, Pantry
 
 export function findPantryMatch(
   ing: RecipeIngredient,
-  pantryMap: Map<string, PantryItem>
+  pantryMap: Map<string, PantryItem>,
 ): PantryItem | undefined {
   const directKey = ing.normalizedName || normalizeName(ing.name);
   const direct = pantryMap.get(directKey);
@@ -121,7 +121,9 @@ export function findPantryMatch(
   const byName = pantryMap.get(normalizeName(ing.name));
   if (byName) return byName;
 
-  const aliasKey = INDIAN_INGREDIENT_ALIASES[directKey] ?? INDIAN_INGREDIENT_ALIASES[normalizeName(ing.name)];
+  const aliasKey =
+    INDIAN_INGREDIENT_ALIASES[directKey] ??
+    INDIAN_INGREDIENT_ALIASES[normalizeName(ing.name)];
   if (aliasKey) {
     return pantryMap.get(aliasKey);
   }
@@ -138,7 +140,7 @@ export function matchesProfile(recipe: Recipe, profile: KitchenProfile): boolean
   }
   if (dietarySet.has('no onion-garlic') || dietarySet.has('no onion / garlic')) {
     const hasOnionGarlic = recipe.ingredients.some(
-      (i) => i.normalizedName === 'pyaz' || i.normalizedName === 'lehsun'
+      (i) => i.normalizedName === 'pyaz' || i.normalizedName === 'lehsun',
     );
     if (hasOnionGarlic) {
       return false;
@@ -167,7 +169,7 @@ export function matchesProfile(recipe: Recipe, profile: KitchenProfile): boolean
   if (profile.appliances.length > 0) {
     const owned = new Set(profile.appliances.map((a) => a.toLowerCase()));
     const hasAllAppliances = recipe.appliances_needed.every((app) =>
-      owned.has(app.toLowerCase())
+      owned.has(app.toLowerCase()),
     );
     if (!hasAllAppliances) {
       return false;
@@ -183,8 +185,8 @@ export function matchesProfile(recipe: Recipe, profile: KitchenProfile): boolean
         recipe.ingredients.some(
           (ing) =>
             ing.name.toLowerCase().includes(dislike) ||
-            ing.normalizedName.toLowerCase().includes(dislike)
-        )
+            ing.normalizedName.toLowerCase().includes(dislike),
+        ),
     );
     if (hasDislike) {
       return false;
@@ -196,7 +198,7 @@ export function matchesProfile(recipe: Recipe, profile: KitchenProfile): boolean
 
 export function evaluateRecipe(
   recipe: Recipe,
-  pantryMap: Map<string, PantryItem>
+  pantryMap: Map<string, PantryItem>,
 ): RecipeSuggestion {
   const nonOptional = recipe.ingredients.filter((i) => !i.optional);
   const required = nonOptional.length > 0 ? nonOptional : recipe.ingredients;
@@ -223,7 +225,6 @@ export function evaluateRecipe(
     }
   }
 
-  // Optional ingredients marked use_soon still give a perishable-rescue boost when available
   for (const ing of recipe.ingredients) {
     if (!ing.optional) continue;
     const match = findPantryMatch(ing, pantryMap);
@@ -251,28 +252,29 @@ export function evaluateRecipe(
   };
 }
 
-/**
- * Scores and sorts all recipes against current pantry stock and optional profile/query filters.
- */
-export function scoreRecipes(
-  db: DatabaseSync,
-  options: ScoreRecipesOptions = {}
-): RecipeSuggestion[] {
-  const pantryRows = db
-    .prepare('SELECT * FROM pantry_items')
-    .all() as unknown as PantryItemRow[];
+export async function scoreRecipes(
+  db: DbClient,
+  options: ScoreRecipesOptions = {},
+  householdId = 'default-household',
+): Promise<RecipeSuggestion[]> {
+  const pantryRows = await db.queryAll<PantryItemRow>(
+    'SELECT * FROM pantry_items WHERE household_id = ?',
+    [householdId],
+  );
   const pantryItems = pantryRows.map(mapPantryRow);
   const pantryMap = buildPantryLookup(pantryItems);
 
-  const recipeRows = db
-    .prepare('SELECT * FROM recipes ORDER BY id ASC')
-    .all() as unknown as RecipeRow[];
+  const recipeRows = await db.queryAll<RecipeRow>(
+    'SELECT * FROM recipes WHERE household_id = ? ORDER BY id ASC',
+    [householdId],
+  );
   let recipes = recipeRows.map(mapRecipeRow);
 
   if (options.respectProfile) {
-    const profileRow = db
-      .prepare('SELECT * FROM kitchen_profile WHERE id = 1')
-      .get() as unknown as KitchenProfileRow | undefined;
+    const profileRow = await db.queryOne<KitchenProfileRow>(
+      'SELECT * FROM kitchen_profile WHERE household_id = ?',
+      [householdId],
+    );
     if (profileRow) {
       const profile = mapProfileRow(profileRow);
       recipes = recipes.filter((r) => matchesProfile(r, profile));
@@ -287,7 +289,7 @@ export function scoreRecipes(
   if (options.mealType && options.mealType.toLowerCase() !== 'all') {
     const target = options.mealType.toLowerCase();
     recipes = recipes.filter((r) =>
-      r.meal_types.some((m) => m.toLowerCase() === target)
+      r.meal_types.some((m) => m.toLowerCase() === target),
     );
   }
 
@@ -305,8 +307,8 @@ export function scoreRecipes(
         r.ingredients.some(
           (ing) =>
             ing.name.toLowerCase().includes(q) ||
-            ing.normalizedName.toLowerCase().includes(q)
-        )
+            ing.normalizedName.toLowerCase().includes(q),
+        ),
     );
   }
 
@@ -316,7 +318,7 @@ export function scoreRecipes(
     suggestions = suggestions.filter((s) => s.canCookNow);
   } else if (options.filter === 'almost') {
     suggestions = suggestions.filter(
-      (s) => !s.canCookNow && (s.missingIngredients.length <= 2 || s.matchPercent >= 70)
+      (s) => !s.canCookNow && (s.missingIngredients.length <= 2 || s.matchPercent >= 70),
     );
   }
 
@@ -336,88 +338,83 @@ export function scoreRecipes(
   return suggestions;
 }
 
-/**
- * Returns a single recipe scored against the current pantry, or null if not found.
- */
-export function getRecipeSuggestionById(
-  db: DatabaseSync,
-  recipeId: number
-): RecipeSuggestion | null {
-  const recipeRow = db
-    .prepare('SELECT * FROM recipes WHERE id = ?')
-    .get(recipeId) as unknown as RecipeRow | undefined;
+export async function getRecipeSuggestionById(
+  db: DbClient,
+  recipeId: number,
+  householdId = 'default-household',
+): Promise<RecipeSuggestion | null> {
+  const recipeRow = await db.queryOne<RecipeRow>(
+    'SELECT * FROM recipes WHERE id = ? AND household_id = ?',
+    [recipeId, householdId],
+  );
   if (!recipeRow) {
     return null;
   }
 
-  const pantryRows = db
-    .prepare('SELECT * FROM pantry_items')
-    .all() as unknown as PantryItemRow[];
+  const pantryRows = await db.queryAll<PantryItemRow>(
+    'SELECT * FROM pantry_items WHERE household_id = ?',
+    [householdId],
+  );
   const pantryMap = buildPantryLookup(pantryRows.map(mapPantryRow));
 
   return evaluateRecipe(mapRecipeRow(recipeRow), pantryMap);
 }
 
-/**
- * Softens up to `limit` (default 2) plenty perishable ingredients used in `recipe` to 'low' (clearing use_soon).
- * Returns the updated PantryItem rows.
- */
-export function softenRecipePerishables(
-  db: DatabaseSync,
+export async function softenRecipePerishables(
+  db: DbClient,
   recipe: Recipe,
-  limit = 2
-): PantryItem[] {
-  const pantryRows = db
-    .prepare('SELECT * FROM pantry_items')
-    .all() as unknown as PantryItemRow[];
+  limit = 2,
+  householdId = 'default-household',
+): Promise<PantryItem[]> {
+  const pantryRows = await db.queryAll<PantryItemRow>(
+    'SELECT * FROM pantry_items WHERE household_id = ?',
+    [householdId],
+  );
   const pantryMap = buildPantryLookup(pantryRows.map(mapPantryRow));
 
   const matchedPlentifulPerishables = recipe.ingredients
     .map((ing) => findPantryMatch(ing, pantryMap))
     .filter(
       (item): item is PantryItem =>
-        item !== undefined && item.is_perishable && item.status === 'plenty'
+        item !== undefined && item.is_perishable && item.status === 'plenty',
     )
     .sort((a, b) => Number(b.use_soon) - Number(a.use_soon));
 
   const seenIds = new Set<number>();
   const updatedIds: number[] = [];
-  const softenStmt = db.prepare(`
-    UPDATE pantry_items
-    SET status = 'low', use_soon = 0, updated_at = datetime('now')
-    WHERE id = ?
-  `);
 
   for (const item of matchedPlentifulPerishables) {
     if (seenIds.has(item.id)) continue;
     seenIds.add(item.id);
-    softenStmt.run(item.id);
+    await db.run(
+      `UPDATE pantry_items
+       SET status = 'low', use_soon = 0, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND household_id = ?`,
+      [item.id, householdId],
+    );
     updatedIds.push(item.id);
     if (updatedIds.length >= limit) break;
   }
 
   if (updatedIds.length === 0) return [];
   const placeholders = updatedIds.map(() => '?').join(',');
-  const updatedRows = db
-    .prepare(`SELECT * FROM pantry_items WHERE id IN (${placeholders})`)
-    .all(...updatedIds) as unknown as PantryItemRow[];
+  const updatedRows = await db.queryAll<PantryItemRow>(
+    `SELECT * FROM pantry_items WHERE household_id = ? AND id IN (${placeholders})`,
+    [householdId, ...updatedIds],
+  );
   return updatedRows.map(mapPantryRow);
 }
 
-/**
- * Marks a recipe as cooked: if markLowIds or markOutIds are provided (non-empty),
- * updates those pantry items to 'low' / 'out'; otherwise softens up to 2 plenty
- * perishable ingredients used by the recipe to 'low'.
- * Returns null if the recipe does not exist.
- */
-export function markRecipeCooked(
-  db: DatabaseSync,
+export async function markRecipeCooked(
+  db: DbClient,
   recipeId: number,
-  options: { markLowIds?: number[]; markOutIds?: number[] } = {}
-): PantryItem[] | null {
-  const recipeRow = db
-    .prepare('SELECT * FROM recipes WHERE id = ?')
-    .get(recipeId) as unknown as RecipeRow | undefined;
+  options: { markLowIds?: number[]; markOutIds?: number[] } = {},
+  householdId = 'default-household',
+): Promise<PantryItem[] | null> {
+  const recipeRow = await db.queryOne<RecipeRow>(
+    'SELECT * FROM recipes WHERE id = ? AND household_id = ?',
+    [recipeId, householdId],
+  );
   if (!recipeRow) {
     return null;
   }
@@ -427,48 +424,39 @@ export function markRecipeCooked(
   const hasExplicitIds = markLowIds.length > 0 || markOutIds.length > 0;
 
   if (!hasExplicitIds) {
-    let updated: PantryItem[] = [];
-    db.exec('BEGIN');
-    try {
-      updated = softenRecipePerishables(db, mapRecipeRow(recipeRow), 2);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
-    return updated;
+    return db.transaction((tx) =>
+      softenRecipePerishables(tx, mapRecipeRow(recipeRow), 2, householdId),
+    );
   }
 
   const touchedIds: number[] = [];
-  db.exec('BEGIN');
-  try {
-    const updateStatusStmt = db.prepare(`
-      UPDATE pantry_items
-      SET status = ?, use_soon = 0, updated_at = datetime('now')
-      WHERE id = ?
-    `);
-
-    // Apply markLowIds first, then markOutIds (so markOut wins if an ID appears in both)
+  await db.transaction(async (tx) => {
     for (const id of markLowIds) {
-      const res = updateStatusStmt.run('low', id);
-      if (Number(res.changes) > 0) touchedIds.push(id);
+      const res = await tx.run(
+        `UPDATE pantry_items
+         SET status = ?, use_soon = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND household_id = ?`,
+        ['low', id, householdId],
+      );
+      if (res.changes > 0) touchedIds.push(id);
     }
     for (const id of markOutIds) {
-      const res = updateStatusStmt.run('out', id);
-      if (Number(res.changes) > 0) touchedIds.push(id);
+      const res = await tx.run(
+        `UPDATE pantry_items
+         SET status = ?, use_soon = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND household_id = ?`,
+        ['out', id, householdId],
+      );
+      if (res.changes > 0) touchedIds.push(id);
     }
-
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
 
   const uniqueIds = Array.from(new Set(touchedIds));
   if (uniqueIds.length === 0) return [];
   const placeholders = uniqueIds.map(() => '?').join(',');
-  const updatedRows = db
-    .prepare(`SELECT * FROM pantry_items WHERE id IN (${placeholders})`)
-    .all(...uniqueIds) as unknown as PantryItemRow[];
+  const updatedRows = await db.queryAll<PantryItemRow>(
+    `SELECT * FROM pantry_items WHERE household_id = ? AND id IN (${placeholders})`,
+    [householdId, ...uniqueIds],
+  );
   return updatedRows.map(mapPantryRow);
 }

@@ -389,4 +389,42 @@ describe('OneStopMealPrep V2 — Slot Locking & Cooked Pantry Softening', () => 
     );
     assert.equal(softenedAfterRepeat.length, 2);
   });
+
+  it('supports adding, updating, and removing multiple dishes per meal slot and derives search_name for checklist items', async () => {
+    const recipesRes = await request(instance.app).get('/api/recipes/suggestions').expect(200);
+    const recipes = recipesRes.body.suggestions as Array<{ id: number; title: string }>;
+    assert.ok(recipes.length >= 3);
+
+    const add1 = await request(instance.app)
+      .post('/api/meal-plan/slot/dishes')
+      .send({ day_of_week: 'Sat', meal_type: 'lunch', recipe_id: recipes[0].id })
+      .expect(201);
+    assert.equal(add1.body.slot.dishes.length, 1);
+
+    const add2 = await request(instance.app)
+      .post('/api/meal-plan/slot/dishes')
+      .send({ day_of_week: 'Sat', meal_type: 'lunch', recipe_id: recipes[1].id })
+      .expect(201);
+    assert.equal(add2.body.slot.dishes.length, 2);
+
+    const secondDishId = add2.body.slot.dishes[1].id as number;
+    const swapped = await request(instance.app)
+      .patch(`/api/meal-plan/dish/${secondDishId}`)
+      .send({ recipe_id: recipes[2].id, is_cooked: true })
+      .expect(200);
+    assert.equal(swapped.body.slot.dishes[1].recipe_id, recipes[2].id);
+    assert.equal(swapped.body.slot.dishes[1].is_cooked, true);
+
+    const removed = await request(instance.app)
+      .delete(`/api/meal-plan/dish/${secondDishId}`)
+      .expect(200);
+    assert.equal(removed.body.slot.dishes.length, 1);
+
+    const checkRes = await request(instance.app)
+      .post('/api/checklist')
+      .send({ ingredient_name: 'Gobhi (Cauliflower)', shop_bucket: 'Sabzi Mandi' })
+      .expect(201);
+    assert.equal(checkRes.body.item.ingredient_name, 'Gobhi (Cauliflower)');
+    assert.equal(checkRes.body.item.search_name, 'cauliflower');
+  });
 });

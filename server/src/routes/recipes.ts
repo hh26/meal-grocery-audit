@@ -1,11 +1,13 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
+import type { DbClient } from '../db/dbClient.js';
+import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   getRecipeSuggestionById,
   markRecipeCooked,
   scoreRecipes,
 } from '../services/pantryMatchService.js';
+import { asyncRoute } from '../utils/asyncRoute.js';
 
 const cookedBodySchema = z
   .object({
@@ -80,6 +82,7 @@ const createRecipeSchema = z.object({
   servings: z.number().int().min(1).max(20).optional().default(2),
   protein_grams: z.number().nonnegative().optional().default(0),
   calories: z.number().nonnegative().optional().default(0),
+  dish_role: z.enum(['main', 'side']).optional().default('main'),
   ingredients: z.array(ingredientSchema).optional().default([]),
   steps: z.array(stepSchema).optional().default([]),
   prep_tasks: z.array(prepTaskSchema).optional().default([]),
@@ -134,6 +137,13 @@ const bulkRecipesRequestSchema = z.object({
   mode: z.enum(['skip_duplicates', 'strict']).optional().default('skip_duplicates'),
 });
 
+const bulkDeleteRecipesSchema = z.object({
+  ids: z
+    .array(z.number().int().positive())
+    .min(1, 'Select at least 1 recipe to delete')
+    .max(200, 'Maximum 200 recipes per bulk delete'),
+});
+
 function titleToSlug(title: string): string {
   const base = title
     .toLowerCase()
@@ -144,156 +154,31 @@ function titleToSlug(title: string): string {
   return `${base}-custom-${suffix}`;
 }
 
-export function createRecipesRouter(db: DatabaseSync): Router {
+export function createRecipesRouter(db: DbClient): Router {
   const router = Router();
 
-  router.post('/', (req, res) => {
-    const parsed = createRecipeSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid recipe payload', details: parsed.error.flatten() });
-      return;
-    }
-
-    const d = parsed.data;
-    const slug = titleToSlug(d.title);
-
-    const info = db
-      .prepare(`
-        INSERT INTO recipes (
-          slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
-          prep_minutes, cook_minutes, servings, protein_grams, calories,
-          ingredients_json, steps_json, prep_tasks_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        slug,
-        d.title,
-        d.cuisine,
-        JSON.stringify(d.meal_types),
-        JSON.stringify(d.dietary_tags),
-        JSON.stringify(d.appliances_needed),
-        d.prep_minutes,
-        d.cook_minutes,
-        d.servings,
-        d.protein_grams,
-        d.calories,
-        JSON.stringify(d.ingredients),
-        JSON.stringify(d.steps),
-        JSON.stringify(d.prep_tasks),
-      );
-
-    const id = Number(info.lastInsertRowid);
-    const recipe = getRecipeSuggestionById(db, id);
-    if (!recipe) {
-      res.status(500).json({ error: 'Failed to retrieve created recipe' });
-      return;
-    }
-
-    res.status(201).json({ recipe });
-  });
-
-  router.post('/bulk', (req, res) => {
-    const outer = bulkRecipesRequestSchema.safeParse(req.body);
-    if (!outer.success) {
-      res.status(400).json({
-        error: 'Invalid bulk recipe upload payload',
-        details: outer.error.flatten(),
-      });
-      return;
-    }
-
-    const { recipes: rawRecipes, mode } = outer.data;
-    const rowErrors: Array<{ row: number; name?: string; field?: string; message: string }> = [];
-    const validRecipes: Array<z.infer<typeof bulkRecipeItemSchema>> = [];
-    const seenTitles = new Map<string, number>();
-
-    rawRecipes.forEach((raw, idx) => {
-      const rowNum = idx + 1;
-      const rawTitle =
-        raw && typeof raw === 'object' && 'title' in raw
-          ? String((raw as { title?: unknown }).title ?? '')
-          : undefined;
-      const parsed = bulkRecipeItemSchema.safeParse(raw);
+  router.post(
+    '/',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = createRecipeSchema.safeParse(req.body);
       if (!parsed.success) {
-        const firstIssue = parsed.error.issues[0];
-        rowErrors.push({
-          row: rowNum,
-          name: rawTitle,
-          field: firstIssue?.path.join('.') || undefined,
-          message: firstIssue?.message || 'Invalid recipe',
-        });
+        res.status(400).json({ error: 'Invalid recipe payload', details: parsed.error.flatten() });
         return;
       }
 
-      const titleKey = parsed.data.title.trim().toLowerCase();
-      const prevRow = seenTitles.get(titleKey);
-      if (prevRow !== undefined) {
-        rowErrors.push({
-          row: rowNum,
-          name: parsed.data.title,
-          field: 'title',
-          message: `Duplicate recipe title in upload batch (matches row ${prevRow})`,
-        });
-        return;
-      }
+      const d = parsed.data;
+      const slug = titleToSlug(d.title);
 
-      if (mode === 'strict') {
-        const existing = db
-          .prepare('SELECT id FROM recipes WHERE LOWER(title) = LOWER(?)')
-          .get(parsed.data.title) as { id: number } | undefined;
-        if (existing) {
-          rowErrors.push({
-            row: rowNum,
-            name: parsed.data.title,
-            field: 'title',
-            message: 'Recipe with this title already exists',
-          });
-          return;
-        }
-      }
-
-      seenTitles.set(titleKey, rowNum);
-      validRecipes.push(parsed.data);
-    });
-
-    if (rowErrors.length > 0) {
-      res.status(400).json({
-        error: `Validation failed on ${rowErrors.length} recipe(s)`,
-        rowErrors,
-      });
-      return;
-    }
-
-    let createdCount = 0;
-    let skippedCount = 0;
-    const skippedTitles: string[] = [];
-    const createdIds: number[] = [];
-
-    db.exec('BEGIN');
-    try {
-      const findExisting = db.prepare('SELECT id FROM recipes WHERE LOWER(title) = LOWER(?)');
-      const insertStmt = db.prepare(`
-        INSERT INTO recipes (
-          slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
-          prep_minutes, cook_minutes, servings, protein_grams, calories,
-          ingredients_json, steps_json, prep_tasks_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-
-      for (const d of validRecipes) {
-        const existing = findExisting.get(d.title) as { id: number } | undefined;
-        if (existing) {
-          skippedCount += 1;
-          skippedTitles.push(d.title);
-          continue;
-        }
-
-        const slug = titleToSlug(d.title);
-        const normalizedIngredients = d.ingredients.map((ing) => ({
-          ...ing,
-          normalizedName: (ing.normalizedName || ing.name).trim().toLowerCase(),
-        }));
-        const info = insertStmt.run(
+      const inserted = await db.queryOne<{ id: number }>(
+        `INSERT INTO recipes (
+           household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
+           prep_minutes, cook_minutes, servings, protein_grams, calories, dish_role,
+           ingredients_json, steps_json, prep_tasks_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING id`,
+        [
+          householdId,
           slug,
           d.title,
           d.cuisine,
@@ -305,183 +190,427 @@ export function createRecipesRouter(db: DatabaseSync): Router {
           d.servings,
           d.protein_grams,
           d.calories,
-          JSON.stringify(normalizedIngredients),
+          d.dish_role,
+          JSON.stringify(d.ingredients),
           JSON.stringify(d.steps),
-          JSON.stringify(d.prep_tasks)
-        );
-        createdCount += 1;
-        createdIds.push(Number(info.lastInsertRowid));
+          JSON.stringify(d.prep_tasks),
+        ]
+      );
+
+      const recipe = await getRecipeSuggestionById(db, inserted!.id, householdId);
+      if (!recipe) {
+        res.status(500).json({ error: 'Failed to retrieve created recipe' });
+        return;
       }
 
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+      res.status(201).json({ recipe });
+    })
+  );
 
-    const recipes = createdIds
-      .map((id) => getRecipeSuggestionById(db, id))
-      .filter((r): r is NonNullable<typeof r> => r !== null);
+  router.post(
+    '/bulk',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const outer = bulkRecipesRequestSchema.safeParse(req.body);
+      if (!outer.success) {
+        res.status(400).json({
+          error: 'Invalid bulk recipe upload payload',
+          details: outer.error.flatten(),
+        });
+        return;
+      }
 
-    res.status(createdCount > 0 ? 201 : 200).json({
-      createdCount,
-      skippedCount,
-      skippedTitles,
-      recipes,
-    });
-  });
+      const { recipes: rawRecipes, mode } = outer.data;
+      const rowErrors: Array<{ row: number; name?: string; field?: string; message: string }> = [];
+      const validRecipes: Array<z.infer<typeof bulkRecipeItemSchema>> = [];
+      const seenTitles = new Map<string, number>();
 
-  router.get('/suggestions', (req, res) => {
-    const parsed = suggestionsQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid query parameters', details: parsed.error.flatten() });
-      return;
-    }
+      for (let idx = 0; idx < rawRecipes.length; idx++) {
+        const raw = rawRecipes[idx];
+        const rowNum = idx + 1;
+        const rawTitle =
+          raw && typeof raw === 'object' && 'title' in raw
+            ? String((raw as { title?: unknown }).title ?? '')
+            : undefined;
+        const parsed = bulkRecipeItemSchema.safeParse(raw);
+        if (!parsed.success) {
+          const firstIssue = parsed.error.issues[0];
+          rowErrors.push({
+            row: rowNum,
+            name: rawTitle,
+            field: firstIssue?.path.join('.') || undefined,
+            message: firstIssue?.message || 'Invalid recipe',
+          });
+          continue;
+        }
 
-    const { filter, cuisine, mealType, maxMinutes, search, respectProfile } = parsed.data;
+        const titleKey = parsed.data.title.trim().toLowerCase();
+        const prevRow = seenTitles.get(titleKey);
+        if (prevRow !== undefined) {
+          rowErrors.push({
+            row: rowNum,
+            name: parsed.data.title,
+            field: 'title',
+            message: `Duplicate recipe title in upload batch (matches row ${prevRow})`,
+          });
+          continue;
+        }
 
-    const suggestions = scoreRecipes(db, {
-      filter,
-      cuisine,
-      mealType,
-      maxMinutes,
-      search,
-      respectProfile,
-    });
+        if (mode === 'strict') {
+          const existing = await db.queryOne<{ id: number }>(
+            'SELECT id FROM recipes WHERE household_id = ? AND LOWER(title) = LOWER(?)',
+            [householdId, parsed.data.title]
+          );
+          if (existing) {
+            rowErrors.push({
+              row: rowNum,
+              name: parsed.data.title,
+              field: 'title',
+              message: 'Recipe with this title already exists',
+            });
+            continue;
+          }
+        }
 
-    res.json({ suggestions });
-  });
+        seenTitles.set(titleKey, rowNum);
+        validRecipes.push(parsed.data);
+      }
 
-  router.get('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Invalid recipe ID' });
-      return;
-    }
+      if (rowErrors.length > 0) {
+        res.status(400).json({
+          error: `Validation failed on ${rowErrors.length} recipe(s)`,
+          rowErrors,
+        });
+        return;
+      }
 
-    const recipe = getRecipeSuggestionById(db, id);
-    if (!recipe) {
-      res.status(404).json({ error: 'Recipe not found' });
-      return;
-    }
+      let createdCount = 0;
+      let skippedCount = 0;
+      const skippedTitles: string[] = [];
+      const createdIds: number[] = [];
 
-    res.json({ recipe });
-  });
+      await db.transaction(async (tx) => {
+        for (const d of validRecipes) {
+          const existing = await tx.queryOne<{ id: number }>(
+            'SELECT id FROM recipes WHERE household_id = ? AND LOWER(title) = LOWER(?)',
+            [householdId, d.title]
+          );
+          if (existing) {
+            skippedCount += 1;
+            skippedTitles.push(d.title);
+            continue;
+          }
 
-  router.put('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Invalid recipe ID' });
-      return;
-    }
+          const slug = titleToSlug(d.title);
+          const normalizedIngredients = d.ingredients.map((ing) => ({
+            ...ing,
+            normalizedName: (ing.normalizedName || ing.name).trim().toLowerCase(),
+          }));
+          const inserted = await tx.queryOne<{ id: number }>(
+            `INSERT INTO recipes (
+               household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
+               prep_minutes, cook_minutes, servings, protein_grams, calories,
+               ingredients_json, steps_json, prep_tasks_json
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             RETURNING id`,
+            [
+              householdId,
+              slug,
+              d.title,
+              d.cuisine,
+              JSON.stringify(d.meal_types),
+              JSON.stringify(d.dietary_tags),
+              JSON.stringify(d.appliances_needed),
+              d.prep_minutes,
+              d.cook_minutes,
+              d.servings,
+              d.protein_grams,
+              d.calories,
+              JSON.stringify(normalizedIngredients),
+              JSON.stringify(d.steps),
+              JSON.stringify(d.prep_tasks),
+            ]
+          );
+          createdCount += 1;
+          createdIds.push(inserted!.id);
+        }
+      });
 
-    const existing = db.prepare('SELECT id FROM recipes WHERE id = ?').get(id) as
-      | { id: number }
-      | undefined;
-    if (!existing) {
-      res.status(404).json({ error: 'Recipe not found' });
-      return;
-    }
+      const recipes = [];
+      for (const id of createdIds) {
+        const recipe = await getRecipeSuggestionById(db, id, householdId);
+        if (recipe) recipes.push(recipe);
+      }
 
-    const parsed = createRecipeSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid recipe payload', details: parsed.error.flatten() });
-      return;
-    }
+      res.status(createdCount > 0 ? 201 : 200).json({
+        createdCount,
+        skippedCount,
+        skippedTitles,
+        recipes,
+      });
+    })
+  );
 
-    const d = parsed.data;
-    db.prepare(`
-      UPDATE recipes
-      SET title = ?,
-          cuisine = ?,
-          meal_types = ?,
-          dietary_tags = ?,
-          appliances_needed = ?,
-          prep_minutes = ?,
-          cook_minutes = ?,
-          servings = ?,
-          protein_grams = ?,
-          calories = ?,
-          ingredients_json = ?,
-          steps_json = ?,
-          prep_tasks_json = ?
-      WHERE id = ?
-    `).run(
-      d.title,
-      d.cuisine,
-      JSON.stringify(d.meal_types),
-      JSON.stringify(d.dietary_tags),
-      JSON.stringify(d.appliances_needed),
-      d.prep_minutes,
-      d.cook_minutes,
-      d.servings,
-      d.protein_grams,
-      d.calories,
-      JSON.stringify(d.ingredients),
-      JSON.stringify(d.steps),
-      JSON.stringify(d.prep_tasks),
-      id
-    );
+  router.post(
+    '/bulk-delete',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = bulkDeleteRecipesSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid bulk delete payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
 
-    const updated = getRecipeSuggestionById(db, id);
-    if (!updated) {
-      res.status(500).json({ error: 'Failed to retrieve updated recipe' });
-      return;
-    }
+      const uniqueIds = Array.from(new Set(parsed.data.ids));
+      const placeholders = uniqueIds.map(() => '?').join(',');
 
-    res.json({ recipe: updated });
-  });
+      const deletedCount = await db.transaction(async (tx) => {
+        await tx.run(
+          `UPDATE meal_plan_slots
+           SET recipe_id = NULL, is_locked = 0, is_cooked = 0
+           WHERE household_id = ? AND recipe_id IN (${placeholders})`,
+          [householdId, ...uniqueIds]
+        );
+        await tx.run(
+          `DELETE FROM meal_plan_slot_dishes
+           WHERE household_id = ? AND recipe_id IN (${placeholders})`,
+          [householdId, ...uniqueIds]
+        );
+        const result = await tx.run(
+          `DELETE FROM recipes WHERE household_id = ? AND id IN (${placeholders})`,
+          [householdId, ...uniqueIds]
+        );
+        return result.changes;
+      });
 
-  router.delete('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Invalid recipe ID' });
-      return;
-    }
+      res.json({ deletedCount });
+    })
+  );
 
-    const existing = db.prepare('SELECT id FROM recipes WHERE id = ?').get(id) as
-      | { id: number }
-      | undefined;
-    if (!existing) {
-      res.status(404).json({ error: 'Recipe not found' });
-      return;
-    }
+  router.get(
+    '/suggestions',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = suggestionsQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid query parameters', details: parsed.error.flatten() });
+        return;
+      }
 
-    db.exec('BEGIN');
-    try {
-      db.prepare('UPDATE meal_plan_slots SET recipe_id = NULL, is_locked = 0, is_cooked = 0 WHERE recipe_id = ?').run(id);
-      db.prepare('DELETE FROM recipes WHERE id = ?').run(id);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+      const { filter, cuisine, mealType, maxMinutes, search, respectProfile } = parsed.data;
 
-    res.json({ deleted: true, id });
-  });
+      const suggestions = await scoreRecipes(
+        db,
+        {
+          filter,
+          cuisine,
+          mealType,
+          maxMinutes,
+          search,
+          respectProfile,
+        },
+        householdId
+      );
 
-  router.post('/:id/cooked', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Invalid recipe ID' });
-      return;
-    }
+      res.json({ suggestions });
+    })
+  );
 
-    const parsed = cookedBodySchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid cooked payload', details: parsed.error.flatten() });
-      return;
-    }
+  router.get(
+    '/:id',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid recipe ID' });
+        return;
+      }
 
-    const updatedPantry = markRecipeCooked(db, id, parsed.data);
-    if (updatedPantry === null) {
-      res.status(404).json({ error: 'Recipe not found' });
-      return;
-    }
+      const recipe = await getRecipeSuggestionById(db, id, householdId);
+      if (!recipe) {
+        res.status(404).json({ error: 'Recipe not found' });
+        return;
+      }
 
-    res.json({ updatedPantry });
-  });
+      res.json({ recipe });
+    })
+  );
+
+  router.put(
+    '/:id',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid recipe ID' });
+        return;
+      }
+
+      const existing = await db.queryOne<{ id: number }>(
+        'SELECT id FROM recipes WHERE id = ? AND household_id = ?',
+        [id, householdId]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Recipe not found' });
+        return;
+      }
+
+      const parsed = createRecipeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid recipe payload', details: parsed.error.flatten() });
+        return;
+      }
+
+      const d = parsed.data;
+      await db.run(
+        `UPDATE recipes
+         SET title = ?,
+             cuisine = ?,
+             meal_types = ?,
+             dietary_tags = ?,
+             appliances_needed = ?,
+             prep_minutes = ?,
+             cook_minutes = ?,
+             servings = ?,
+             protein_grams = ?,
+             calories = ?,
+             dish_role = ?,
+             ingredients_json = ?,
+             steps_json = ?,
+             prep_tasks_json = ?
+         WHERE id = ? AND household_id = ?`,
+        [
+          d.title,
+          d.cuisine,
+          JSON.stringify(d.meal_types),
+          JSON.stringify(d.dietary_tags),
+          JSON.stringify(d.appliances_needed),
+          d.prep_minutes,
+          d.cook_minutes,
+          d.servings,
+          d.protein_grams,
+          d.calories,
+          d.dish_role,
+          JSON.stringify(d.ingredients),
+          JSON.stringify(d.steps),
+          JSON.stringify(d.prep_tasks),
+          id,
+          householdId,
+        ]
+      );
+
+      const updated = await getRecipeSuggestionById(db, id, householdId);
+      if (!updated) {
+        res.status(500).json({ error: 'Failed to retrieve updated recipe' });
+        return;
+      }
+
+      res.json({ recipe: updated });
+    })
+  );
+
+  router.delete(
+    '/:id',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid recipe ID' });
+        return;
+      }
+
+      const existing = await db.queryOne<{ id: number }>(
+        'SELECT id FROM recipes WHERE id = ? AND household_id = ?',
+        [id, householdId]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Recipe not found' });
+        return;
+      }
+
+      await db.transaction(async (tx) => {
+        await tx.run(
+          'UPDATE meal_plan_slots SET recipe_id = NULL, is_locked = 0, is_cooked = 0 WHERE recipe_id = ? AND household_id = ?',
+          [id, householdId]
+        );
+        await tx.run(
+          'DELETE FROM meal_plan_slot_dishes WHERE recipe_id = ? AND household_id = ?',
+          [id, householdId]
+        );
+        await tx.run('DELETE FROM recipes WHERE id = ? AND household_id = ?', [
+          id,
+          householdId,
+        ]);
+      });
+
+      res.json({ deleted: true, id });
+    })
+  );
+
+  router.post(
+    '/:id/cooked',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid recipe ID' });
+        return;
+      }
+
+      const parsed = cookedBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid cooked payload', details: parsed.error.flatten() });
+        return;
+      }
+
+      const updatedPantry = await markRecipeCooked(db, id, parsed.data, householdId);
+      if (updatedPantry === null) {
+        res.status(404).json({ error: 'Recipe not found' });
+        return;
+      }
+
+      res.json({ updatedPantry });
+    })
+  );
+
+  router.patch(
+    '/:id/favorite',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid recipe ID' });
+        return;
+      }
+
+      const existing = await db.queryOne<{ id: number; is_favorite: number }>(
+        'SELECT id, is_favorite FROM recipes WHERE id = ? AND household_id = ?',
+        [id, householdId]
+      );
+      if (!existing) {
+        res.status(404).json({ error: 'Recipe not found' });
+        return;
+      }
+
+      const bodyFav =
+        typeof (req.body as { is_favorite?: unknown })?.is_favorite === 'boolean'
+          ? Number((req.body as { is_favorite: boolean }).is_favorite)
+          : existing.is_favorite === 1
+            ? 0
+            : 1;
+
+      await db.run('UPDATE recipes SET is_favorite = ? WHERE id = ? AND household_id = ?', [
+        bodyFav,
+        id,
+        householdId,
+      ]);
+      const updated = await getRecipeSuggestionById(db, id, householdId);
+      res.json({ recipe: updated, is_favorite: Boolean(bodyFav) });
+    })
+  );
 
   return router;
 }
-

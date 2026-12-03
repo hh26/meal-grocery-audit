@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import { SHOP_BUCKETS, type SettingsStatus, type ShopBucket, type ShopLabels } from '../types.js';
+import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 
 export const DEFAULT_SHOP_LABELS: ShopLabels = {
   'Sabzi Mandi': 'Sabzi Mandi',
@@ -12,52 +13,69 @@ export const DEFAULT_SHOP_LABELS: ShopLabels = {
 const API_KEY_SETTING = 'gemini_api_key';
 const SHOP_LABELS_SETTING = 'shop_labels';
 
-export function getEffectiveApiKey(db: DatabaseSync): {
+export async function getEffectiveApiKey(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<{
   apiKey: string | null;
   source: 'env' | 'db' | 'none';
-} {
+}> {
   const envKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
   if (envKey) {
     return { apiKey: envKey, source: 'env' };
   }
 
-  const row = db
-    .prepare('SELECT value FROM app_settings WHERE key = ?')
-    .get(API_KEY_SETTING) as { value: string } | undefined;
-  const dbKey = row?.value?.trim();
-  if (dbKey) {
-    return { apiKey: dbKey, source: 'db' };
+  const row = await db.queryOne<{ value: string }>(
+    'SELECT value FROM app_settings WHERE household_id = ? AND key = ?',
+    [householdId, API_KEY_SETTING],
+  );
+  const rawDbKey = row?.value?.trim();
+  if (rawDbKey) {
+    const decrypted = decryptSecret(rawDbKey).trim();
+    if (decrypted) {
+      return { apiKey: decrypted, source: 'db' };
+    }
   }
 
   return { apiKey: null, source: 'none' };
 }
 
-export function setApiKey(
-  db: DatabaseSync,
-  apiKey: string
-): { hasGeminiKey: boolean; source: 'env' | 'db' | 'none' } {
+export async function setApiKey(
+  db: DbClient,
+  apiKey: string,
+  householdId = 'default-household',
+): Promise<{ hasGeminiKey: boolean; source: 'env' | 'db' | 'none' }> {
   const trimmed = apiKey.trim();
   if (!trimmed) {
-    db.prepare('DELETE FROM app_settings WHERE key = ?').run(API_KEY_SETTING);
+    await db.run(
+      'DELETE FROM app_settings WHERE household_id = ? AND key = ?',
+      [householdId, API_KEY_SETTING],
+    );
   } else {
-    db.prepare(`
-      INSERT INTO app_settings (key, value)
-      VALUES (?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(API_KEY_SETTING, trimmed);
+    const encrypted = encryptSecret(trimmed);
+    await db.run(
+      `INSERT INTO app_settings (household_id, key, value)
+       VALUES (?, ?, ?)
+       ON CONFLICT (household_id, key) DO UPDATE SET value = excluded.value`,
+      [householdId, API_KEY_SETTING, encrypted],
+    );
   }
 
-  const effective = getEffectiveApiKey(db);
+  const effective = await getEffectiveApiKey(db, householdId);
   return {
     hasGeminiKey: effective.source !== 'none',
     source: effective.source,
   };
 }
 
-export function getShopLabels(db: DatabaseSync): ShopLabels {
-  const row = db
-    .prepare('SELECT value FROM app_settings WHERE key = ?')
-    .get(SHOP_LABELS_SETTING) as { value: string } | undefined;
+export async function getShopLabels(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<ShopLabels> {
+  const row = await db.queryOne<{ value: string }>(
+    'SELECT value FROM app_settings WHERE household_id = ? AND key = ?',
+    [householdId, SHOP_LABELS_SETTING],
+  );
 
   if (!row?.value) {
     return { ...DEFAULT_SHOP_LABELS };
@@ -78,11 +96,12 @@ export function getShopLabels(db: DatabaseSync): ShopLabels {
   }
 }
 
-export function setShopLabels(
-  db: DatabaseSync,
-  labels: Partial<Record<ShopBucket, string>>
-): ShopLabels {
-  const current = getShopLabels(db);
+export async function setShopLabels(
+  db: DbClient,
+  labels: Partial<Record<ShopBucket, string>>,
+  householdId = 'default-household',
+): Promise<ShopLabels> {
+  const current = await getShopLabels(db, householdId);
   const next: ShopLabels = { ...current };
 
   for (const bucket of SHOP_BUCKETS) {
@@ -93,21 +112,25 @@ export function setShopLabels(
     }
   }
 
-  db.prepare(`
-    INSERT INTO app_settings (key, value)
-    VALUES (?, ?)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value
-  `).run(SHOP_LABELS_SETTING, JSON.stringify(next));
+  await db.run(
+    `INSERT INTO app_settings (household_id, key, value)
+     VALUES (?, ?, ?)
+     ON CONFLICT (household_id, key) DO UPDATE SET value = excluded.value`,
+    [householdId, SHOP_LABELS_SETTING, JSON.stringify(next)],
+  );
 
   return next;
 }
 
-export function getSettingsStatus(db: DatabaseSync): SettingsStatus {
-  const { source } = getEffectiveApiKey(db);
+export async function getSettingsStatus(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<SettingsStatus> {
+  const { source } = await getEffectiveApiKey(db, householdId);
   return {
     hasGeminiKey: source !== 'none',
     source,
     model: 'gemini-4-hydrogen',
-    shopLabels: getShopLabels(db),
+    shopLabels: await getShopLabels(db, householdId),
   };
 }

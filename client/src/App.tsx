@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { Sparkles, X } from 'lucide-react';
 import { AddRecipeModal } from './components/AddRecipeModal';
+import { AuthPage } from './components/AuthPage';
 import {
   BulkUploadModal,
   type BulkUploadMode,
@@ -8,6 +10,7 @@ import {
 import { ChatCopilotPanel } from './components/ChatCopilotPanel';
 import { CookModeModal } from './components/CookModeModal';
 import { FloatingCopilotBubble } from './components/FloatingCopilotBubble';
+import { HouseholdModal } from './components/HouseholdModal';
 import { LayoutShell, type ActiveTab } from './components/LayoutShell';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { RecipePreviewDrawer } from './components/RecipePreviewDrawer';
@@ -23,7 +26,16 @@ import {
 import { MealPlanPage } from './pages/MealPlanPage';
 import { PantryPage, type PantryStatusFilter } from './pages/PantryPage';
 import { PrepPage } from './pages/PrepPage';
-import { ApiError, api } from './lib/api';
+import {
+  ApiError,
+  api,
+  getActiveHouseholdId,
+  setActiveHouseholdId,
+  setAuthTokenProvider,
+  setOnUnauthorized,
+  type HouseholdInfo,
+} from './lib/api';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   enqueueOfflineMutation,
   loadOfflineQueue,
@@ -48,6 +60,7 @@ import type {
   RecipeIngredient,
   RecipeSuggestion,
   SettingsStatus,
+  ShopBucket,
   ShopLabels,
   UpdateChecklistItemInput,
   UpdateKitchenProfileInput,
@@ -196,6 +209,20 @@ export function App() {
     loadCachedShopLabels(),
   );
 
+  // Auth & Household state
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [households, setHouseholds] = useState<HouseholdInfo[]>([]);
+  const [activeHouseholdId, setActiveHouseholdIdState] = useState<string | null>(() => {
+    const stored = getActiveHouseholdId();
+    if (isSupabaseConfigured && stored === 'default-household') {
+      setActiveHouseholdId(null);
+      return null;
+    }
+    return stored;
+  });
+  const [householdModalOpen, setHouseholdModalOpen] = useState(false);
+
   // Add / Edit Recipe & Bulk Upload modal state
   const [addRecipeOpen, setAddRecipeOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<RecipeSuggestion | null>(null);
@@ -203,6 +230,53 @@ export function App() {
   const [offlineQueue, setOfflineQueue] = useState<OfflineMutation[]>(() =>
     loadOfflineQueue(),
   );
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthTokenProvider(null);
+      setAuthLoading(false);
+      return;
+    }
+
+    setAuthTokenProvider(async () => {
+      const { data } = await supabase!.auth.getSession();
+      return data.session?.access_token ?? null;
+    });
+
+    setOnUnauthorized(() => {
+      void supabase!.auth.signOut();
+      setSession(null);
+    });
+
+    void supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session ?? null);
+      setAuthLoading(false);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession ?? null);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+      setAuthTokenProvider(null);
+      setOnUnauthorized(null);
+    };
+  }, []);
+
+  const refreshHouseholds = useCallback(async () => {
+    try {
+      const res = await api.getHouseholds();
+      setHouseholds(res.households);
+      if (res.activeHouseholdId) {
+        setActiveHouseholdId(res.activeHouseholdId);
+        setActiveHouseholdIdState(res.activeHouseholdId);
+      }
+    } catch {
+      // Ignore if offline
+    }
+  }, []);
 
   const checkHealth = useCallback(async () => {
     try {
@@ -350,18 +424,24 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => {
-    void checkHealth();
-    void refreshPantry();
-    void refreshProfile();
-    void refreshMealPlan();
-    void refreshAllRecipes();
-    void refreshChecklist();
-    void refreshPrepTasks();
-    void refreshChatHistory();
-    void refreshSettingsStatus();
+  const canLoadData = !isSupabaseConfigured || Boolean(session);
+
+  const loadAllWorkspaceData = useCallback(async () => {
+    await Promise.all([
+      checkHealth(),
+      refreshHouseholds(),
+      refreshPantry(),
+      refreshProfile(),
+      refreshMealPlan(),
+      refreshAllRecipes(),
+      refreshChecklist(),
+      refreshPrepTasks(),
+      refreshChatHistory(),
+      refreshSettingsStatus(),
+    ]);
   }, [
     checkHealth,
+    refreshHouseholds,
     refreshPantry,
     refreshProfile,
     refreshMealPlan,
@@ -373,8 +453,14 @@ export function App() {
   ]);
 
   useEffect(() => {
+    if (!canLoadData) return;
+    void loadAllWorkspaceData();
+  }, [canLoadData, loadAllWorkspaceData]);
+
+  useEffect(() => {
+    if (!canLoadData) return;
     void refreshSuggestions();
-  }, [refreshSuggestions]);
+  }, [canLoadData, refreshSuggestions]);
 
   async function syncAfterPantryChange() {
     await Promise.all([
@@ -552,19 +638,54 @@ export function App() {
     setMealPlanError(null);
   }
 
-  async function handleUpdateSlot(input: UpdateMealPlanSlotInput) {
-    const res = await api.updateMealPlanSlot(input);
+  function applyUpdatedSlot(updatedSlot: MealPlanSlotWithRecipe) {
     setMealPlanSlots((prev) => {
       const idx = prev.findIndex(
         (s) =>
-          s.day_of_week === res.slot.day_of_week &&
-          s.meal_type === res.slot.meal_type,
+          s.day_of_week === updatedSlot.day_of_week &&
+          s.meal_type === updatedSlot.meal_type,
       );
       if (idx >= 0) {
-        return prev.map((s, i) => (i === idx ? res.slot : s));
+        return prev.map((s, i) => (i === idx ? updatedSlot : s));
       }
-      return [...prev, res.slot];
+      return [...prev, updatedSlot];
     });
+  }
+
+  async function handleUpdateSlot(input: UpdateMealPlanSlotInput) {
+    const res = await api.updateMealPlanSlot(input);
+    applyUpdatedSlot(res.slot);
+  }
+
+  async function handleAddSlotDish(input: {
+    day_of_week: DayOfWeek;
+    meal_type: MealType;
+    recipe_id?: number | null;
+    custom_title?: string | null;
+  }) {
+    const res = await api.addDishToMealPlanSlot(input);
+    applyUpdatedSlot(res.slot);
+  }
+
+  async function handleUpdateDish(
+    dishId: number,
+    patch: { recipe_id?: number | null; custom_title?: string | null; is_cooked?: boolean },
+  ) {
+    const res = await api.updateMealPlanDish(dishId, patch);
+    applyUpdatedSlot(res.slot);
+  }
+
+  async function handleRemoveDish(dishId: number) {
+    const res = await api.removeMealPlanDish(dishId);
+    applyUpdatedSlot(res.slot);
+  }
+
+  async function handleToggleFavoriteRecipe(recipe: RecipeSuggestion) {
+    const res = await api.toggleFavoriteRecipe(recipe.id);
+    if (selectedRecipe?.id === recipe.id) {
+      setSelectedRecipe(res.recipe);
+    }
+    await Promise.all([refreshSuggestions(), refreshAllRecipes()]);
   }
 
   async function handleAddChecklistItem(input: AddChecklistItemInput) {
@@ -642,6 +763,15 @@ export function App() {
       refreshMealPlan(),
     ]);
     return res.restockedCount;
+  }
+
+  async function handleToggleAllChecklist(input: {
+    is_checked: boolean;
+    shop_bucket?: ShopBucket;
+    item_type?: 'grocery' | 'household';
+  }) {
+    const res = await api.toggleAllChecklistItems(input);
+    setChecklistData(res);
   }
 
   async function handleGetWhatsAppText(): Promise<string> {
@@ -802,6 +932,56 @@ export function App() {
     await Promise.all([refreshSuggestions(), refreshAllRecipes(), refreshMealPlan()]);
   }
 
+  async function handleBulkDeletePantry(ids: number[]) {
+    await api.bulkDeletePantry(ids);
+    await syncAfterPantryChange();
+  }
+
+  async function handleBulkDeleteRecipes(ids: number[]) {
+    await api.bulkDeleteRecipes(ids);
+    setSelectedRecipe(null);
+    await Promise.all([refreshSuggestions(), refreshAllRecipes(), refreshMealPlan()]);
+  }
+
+  async function handleSwitchHousehold(id: string) {
+    setActiveHouseholdId(id);
+    setActiveHouseholdIdState(id);
+    await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+    setHouseholdModalOpen(false);
+  }
+
+  async function handleCreateHousehold(name: string) {
+    const res = await api.createHousehold(name);
+    setActiveHouseholdId(res.household.id);
+    setActiveHouseholdIdState(res.household.id);
+    await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+  }
+
+  async function handleJoinHousehold(inviteCode: string) {
+    const res = await api.joinHousehold(inviteCode);
+    setActiveHouseholdId(res.household.id);
+    setActiveHouseholdIdState(res.household.id);
+    await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+  }
+
+  async function handleRotateInvite(id: string) {
+    await api.rotateHouseholdInvite(id);
+    await refreshHouseholds();
+  }
+
+  async function handleDeleteHousehold(id: string) {
+    await api.deleteHousehold(id);
+    await refreshHouseholds();
+  }
+
+  async function handleSignOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setActiveHouseholdId(null);
+    setActiveHouseholdIdState(null);
+    setSession(null);
+  }
+
   const flushOfflineQueue = useCallback(async () => {
     const queue = loadOfflineQueue();
     if (queue.length === 0) return;
@@ -852,6 +1032,20 @@ export function App() {
     checklistData.totals.totalCount - checklistData.totals.checkedCount,
   );
   const prepRemainingCount = prepTasks.filter((t) => !t.is_done).length;
+  const activeHousehold =
+    households.find((h) => h.id === activeHouseholdId) ?? households[0];
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center text-[#575148] text-[14px]">
+        Loading your kitchen…
+      </div>
+    );
+  }
+
+  if (isSupabaseConfigured && !session) {
+    return <AuthPage />;
+  }
 
   return (
     <LayoutShell
@@ -869,6 +1063,10 @@ export function App() {
       copilotOpen={copilotOpen}
       onToggleCopilot={() => setCopilotOpen((prev) => !prev)}
       onOpenSettings={() => setSettingsOpen(true)}
+      onOpenHousehold={() => setHouseholdModalOpen(true)}
+      householdName={activeHousehold?.name}
+      userEmail={session?.user?.email ?? null}
+      onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
       rightPanel={
         <>
           <FloatingCopilotBubble
@@ -950,6 +1148,7 @@ export function App() {
           onEditRecipe={handleOpenEditRecipe}
           onDuplicateRecipe={handleDuplicateRecipe}
           onDeleteRecipe={handleDeleteRecipe}
+          onToggleFavorite={handleToggleFavoriteRecipe}
           onGoToPantry={() => setActiveTab('pantry')}
           onStockMasalaDabba={async () => {
             await handleStockMasalaDabba();
@@ -960,6 +1159,7 @@ export function App() {
           }}
           onAddRecipe={() => setAddRecipeOpen(true)}
           onBulkUpload={() => setBulkUploadTab('recipes')}
+          onBulkDelete={handleBulkDeleteRecipes}
         />
       )}
 
@@ -979,6 +1179,7 @@ export function App() {
           onUpsertItem={handleUpsertPantryItem}
           onUpdateItem={handleUpdatePantryItem}
           onDeleteItem={handleDeletePantryItem}
+          onBulkDelete={handleBulkDeletePantry}
           onStockMasalaDabba={handleStockMasalaDabba}
           onRetry={() => {
             void refreshPantry();
@@ -1012,6 +1213,9 @@ export function App() {
           onOpenWizard={() => setWizardOpen(true)}
           onRegenerateWeek={handleRegenerateWeek}
           onUpdateSlot={handleUpdateSlot}
+          onAddSlotDish={handleAddSlotDish}
+          onUpdateDish={handleUpdateDish}
+          onRemoveDish={handleRemoveDish}
           onRetry={() => {
             void refreshProfile();
             void refreshMealPlan();
@@ -1036,6 +1240,7 @@ export function App() {
           onDeleteItem={handleDeleteChecklistItem}
           onSyncChecklist={handleSyncChecklist}
           onCompletePurchase={handleCompleteChecklistPurchase}
+          onToggleAll={handleToggleAllChecklist}
           onGetWhatsAppText={handleGetWhatsAppText}
           onRetry={() => {
             void refreshChecklist();
@@ -1130,6 +1335,18 @@ export function App() {
             ]);
           }
         }}
+      />
+
+      <HouseholdModal
+        open={householdModalOpen}
+        onClose={() => setHouseholdModalOpen(false)}
+        households={households}
+        activeHouseholdId={activeHousehold?.id ?? activeHouseholdId}
+        onSwitchHousehold={handleSwitchHousehold}
+        onCreateHousehold={handleCreateHousehold}
+        onJoinHousehold={handleJoinHousehold}
+        onRotateInvite={handleRotateInvite}
+        onDeleteHousehold={handleDeleteHousehold}
       />
     </LayoutShell>
   );

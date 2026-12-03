@@ -25,6 +25,8 @@ export interface PantryItem {
   id: number;
   name: string;
   normalized_name: string;
+  search_name: string;
+  brand: string;
   category: PantryCategory;
   shop_bucket: ShopBucket;
   status: PantryStatus;
@@ -87,6 +89,8 @@ export interface Recipe {
   servings: number;
   protein_grams: number;
   calories: number;
+  dish_role: 'main' | 'side';
+  is_favorite: boolean;
   ingredients: RecipeIngredient[];
   steps: RecipeStep[];
   prep_tasks: RecipePrepTask[];
@@ -122,6 +126,16 @@ export type DayOfWeek = (typeof DAYS_OF_WEEK)[number];
 export const MEAL_TYPES = ['breakfast', 'lunch', 'dinner'] as const;
 export type MealType = (typeof MEAL_TYPES)[number];
 
+export interface MealPlanDish {
+  id: number;
+  slot_id: number;
+  recipe_id: number | null;
+  custom_title: string | null;
+  is_cooked: boolean;
+  position: number;
+  recipe: RecipeSuggestion | null;
+}
+
 export interface MealPlanSlotWithRecipe {
   id: number;
   day_of_week: DayOfWeek;
@@ -131,6 +145,7 @@ export interface MealPlanSlotWithRecipe {
   is_locked: boolean;
   is_cooked: boolean;
   recipe: RecipeSuggestion | null;
+  dishes: MealPlanDish[];
 }
 
 export const CHECKLIST_SOURCES = ['pantry_low', 'meal_plan', 'manual', 'chat'] as const;
@@ -143,6 +158,8 @@ export interface ChecklistItem {
   id: number;
   ingredient_name: string;
   normalized_name: string;
+  search_name: string;
+  brand: string;
   item_type: ChecklistItemType;
   shop_bucket: ShopBucket;
   pack_label: string;
@@ -165,9 +182,20 @@ export interface ChecklistTotals {
   byBucket: Record<string, ChecklistBucketTotals>;
 }
 
+export interface HouseholdCatalogItem {
+  id: number;
+  name: string;
+  normalized_name: string;
+  brand: string;
+  default_pack: string;
+  estimated_inr: number;
+  shop_bucket: ShopBucket;
+}
+
 export interface ChecklistResponse {
   items: ChecklistItem[];
   totals: ChecklistTotals;
+  householdCatalog?: HouseholdCatalogItem[];
 }
 
 export const PREP_CATEGORIES = [
@@ -413,4 +441,59 @@ export function normalizeName(name: string): string {
   }
 
   return cleaned;
+}
+
+const LOCAL_TO_ENGLISH_SEARCH: Record<string, string> = {
+  gobhi: 'cauliflower',
+  matar: 'green peas',
+  kheera: 'cucumber',
+  pudina: 'mint leaves',
+  hing: 'asafoetida',
+  rai: 'mustard seeds',
+  'tej patta': 'bay leaf',
+  sabudana: 'sago',
+  dahi: 'curd',
+  rajma: 'red kidney beans',
+  'kabuli chana': 'chickpeas',
+  palak: 'spinach',
+  bhindi: 'okra',
+  aloo: 'potato',
+  pyaz: 'onion',
+  lehsun: 'garlic',
+  adrak: 'ginger',
+  haldi: 'turmeric',
+  jeera: 'cumin seeds',
+  dhania: 'coriander',
+  methi: 'fenugreek',
+  besan: 'gram flour',
+  rava: 'semolina',
+  sooji: 'semolina',
+};
+
+/**
+ * Derive a clean common search term for quick-commerce stores, stripping
+ * parenthesized local-language aliases (e.g. "Gobhi (Cauliflower)" -> "cauliflower",
+ * "Coriander Leaves (Kothamalli)" -> "coriander leaves").
+ */
+export function deriveSearchName(name: string): string {
+  const main = name
+    .replace(/\([^)]*\)/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const mainLower = main.toLowerCase();
+
+  if (LOCAL_TO_ENGLISH_SEARCH[mainLower]) {
+    return LOCAL_TO_ENGLISH_SEARCH[mainLower];
+  }
+
+  const parenMatch = name.match(/\(([^)]+)\)/);
+  if (parenMatch) {
+    const paren = parenMatch[1].trim().replace(/\s+/g, ' ');
+    const parenLower = paren.toLowerCase();
+    if (INGREDIENT_ALIASES[parenLower] === mainLower) {
+      return parenLower;
+    }
+  }
+
+  return mainLower || normalizeName(name);
 }

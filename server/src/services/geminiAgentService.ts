@@ -1,5 +1,5 @@
 import { GoogleGenAI, type Interactions } from '@google/genai';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import { mapChatHistoryRow, type ChatHistoryRow } from '../db/mappers.js';
 import type { ChatAction, ChatMessage, ChatMutatedFlags } from '../types.js';
 import { GEMINI_TOOLS, createToolExecutionContext } from './chatToolExecutor.js';
@@ -10,7 +10,7 @@ const MODEL_NAME = 'gemini-4-hydrogen';
 
 const SYSTEM_INSTRUCTION = `You are OneStopMealPrep's Indian Kitchen Co-pilot.
 Help everyday Indian home cooks manage their pantry (Plenty / Low / Out), shop-bucketed grocery checklist (Sabzi Mandi, Kirana, Dairy, Quick-Commerce), weekly meal plan, and Indian recipes.
-Always use your tools to read or mutate the SQLite kitchen state before answering. Keep responses concise, practical, and tailored to Indian kitchens.`;
+Always use your tools to read or mutate the household kitchen state before answering. Keep responses concise, practical, and tailored to Indian kitchens.`;
 
 function extractInteractionText(interaction: Interactions.Interaction): string {
   if (interaction.output_text && interaction.output_text.trim().length > 0) {
@@ -31,14 +31,18 @@ function extractInteractionText(interaction: Interactions.Interaction): string {
   return parts.join('\n').trim();
 }
 
-export function getChatHistory(db: DatabaseSync): {
+export async function getChatHistory(
+  db: DbClient,
+  householdId: string
+): Promise<{
   messages: ChatMessage[];
   mode: 'gemini' | 'offline';
-} {
-  const rows = db
-    .prepare('SELECT * FROM chat_history ORDER BY id ASC')
-    .all() as unknown as ChatHistoryRow[];
-  const { source } = getEffectiveApiKey(db);
+}> {
+  const rows = await db.queryAll<ChatHistoryRow>(
+    'SELECT * FROM chat_history WHERE household_id = ? ORDER BY id ASC',
+    [householdId]
+  );
+  const { source } = await getEffectiveApiKey(db, householdId);
 
   return {
     messages: rows.map(mapChatHistoryRow),
@@ -46,12 +50,13 @@ export function getChatHistory(db: DatabaseSync): {
   };
 }
 
-export function clearChatHistory(db: DatabaseSync): void {
-  db.prepare('DELETE FROM chat_history').run();
+export async function clearChatHistory(db: DbClient, householdId: string): Promise<void> {
+  await db.run('DELETE FROM chat_history WHERE household_id = ?', [householdId]);
 }
 
 export async function handleChatMessage(
-  db: DatabaseSync,
+  db: DbClient,
+  householdId: string,
   message: string
 ): Promise<{
   reply: ChatMessage;
@@ -60,13 +65,13 @@ export async function handleChatMessage(
 }> {
   const trimmed = message.trim();
 
-  // Save user message first
-  db.prepare(`
-    INSERT INTO chat_history (role, content, actions_json, interaction_id)
-    VALUES ('user', ?, '[]', NULL)
-  `).run(trimmed);
+  await db.run(
+    `INSERT INTO chat_history (household_id, role, content, actions_json, interaction_id)
+     VALUES (?, 'user', ?, '[]', NULL)`,
+    [householdId, trimmed]
+  );
 
-  const { apiKey } = getEffectiveApiKey(db);
+  const { apiKey } = await getEffectiveApiKey(db, householdId);
 
   let mode: 'gemini' | 'offline' = 'offline';
   let assistantText = '';
@@ -83,13 +88,14 @@ export async function handleChatMessage(
   if (apiKey) {
     try {
       const ai = new GoogleGenAI({ apiKey });
-      const ctx = createToolExecutionContext(db);
+      const ctx = createToolExecutionContext(db, householdId);
 
-      const prevRow = db
-        .prepare(
-          "SELECT interaction_id FROM chat_history WHERE role = 'assistant' AND interaction_id IS NOT NULL ORDER BY id DESC LIMIT 1"
-        )
-        .get() as { interaction_id: string } | undefined;
+      const prevRow = await db.queryOne<{ interaction_id: string }>(
+        `SELECT interaction_id FROM chat_history
+         WHERE household_id = ? AND role = 'assistant' AND interaction_id IS NOT NULL
+         ORDER BY id DESC LIMIT 1`,
+        [householdId]
+      );
 
       let interaction = await ai.interactions.create({
         model: MODEL_NAME,
@@ -108,16 +114,16 @@ export async function handleChatMessage(
         );
         if (functionCalls.length === 0) break;
 
-        const functionResults: Interactions.FunctionResultStep[] = functionCalls.map(
-          (call) => {
-            const toolOutput = ctx.executeTool(call.name, call.arguments ?? {});
+        const functionResults: Interactions.FunctionResultStep[] = await Promise.all(
+          functionCalls.map(async (call) => {
+            const toolOutput = await ctx.executeTool(call.name, call.arguments ?? {});
             return {
               type: 'function_result',
               call_id: call.id,
               name: call.name,
               result: JSON.stringify(toolOutput),
             };
-          }
+          })
         );
 
         interaction = await ai.interactions.create({
@@ -142,8 +148,7 @@ export async function handleChatMessage(
             : 'Updated your kitchen workspace.';
       }
     } catch {
-      // Graceful fallback to offline deterministic parser if Gemini fails (network/quota/invalid key)
-      const fallback = runOfflineChatFallback(db, trimmed);
+      const fallback = await runOfflineChatFallback(db, householdId, trimmed);
       assistantText = fallback.text;
       actions = fallback.actions;
       mutated = fallback.mutated;
@@ -151,26 +156,27 @@ export async function handleChatMessage(
       interactionId = null;
     }
   } else {
-    const fallback = runOfflineChatFallback(db, trimmed);
+    const fallback = await runOfflineChatFallback(db, householdId, trimmed);
     assistantText = fallback.text;
     actions = fallback.actions;
     mutated = fallback.mutated;
     mode = 'offline';
   }
 
-  const info = db
-    .prepare(`
-      INSERT INTO chat_history (role, content, actions_json, interaction_id)
-      VALUES ('assistant', ?, ?, ?)
-    `)
-    .run(assistantText, JSON.stringify(actions), interactionId);
+  const inserted = await db.queryOne<{ id: number }>(
+    `INSERT INTO chat_history (household_id, role, content, actions_json, interaction_id)
+     VALUES (?, 'assistant', ?, ?, ?)
+     RETURNING id`,
+    [householdId, assistantText, JSON.stringify(actions), interactionId]
+  );
 
-  const replyRow = db
-    .prepare('SELECT * FROM chat_history WHERE id = ?')
-    .get(Number(info.lastInsertRowid)) as unknown as ChatHistoryRow;
+  const replyRow = await db.queryOne<ChatHistoryRow>(
+    'SELECT * FROM chat_history WHERE id = ? AND household_id = ?',
+    [inserted!.id, householdId]
+  );
 
   return {
-    reply: mapChatHistoryRow(replyRow),
+    reply: mapChatHistoryRow(replyRow!),
     mode,
     mutated,
   };

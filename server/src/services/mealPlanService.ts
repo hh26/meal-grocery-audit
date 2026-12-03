@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import {
   mapPantryRow,
   mapProfileRow,
@@ -12,6 +12,7 @@ import {
   MEAL_TYPES,
   type DayOfWeek,
   type KitchenProfile,
+  type MealPlanDish,
   type MealPlanSlotWithRecipe,
   type MealType,
   type RecipeSuggestion,
@@ -25,12 +26,23 @@ import {
 
 interface MealPlanSlotRow {
   id: number;
+  household_id: string;
   day_of_week: DayOfWeek;
   meal_type: MealType;
   recipe_id: number | null;
   custom_title: string | null;
   is_locked: number;
   is_cooked: number;
+}
+
+interface MealPlanSlotDishRow {
+  id: number;
+  household_id: string;
+  slot_id: number;
+  recipe_id: number | null;
+  custom_title: string | null;
+  is_cooked: number;
+  position: number;
 }
 
 export interface UpdateProfileInput {
@@ -60,19 +72,60 @@ export class RecipeNotFoundError extends Error {
   }
 }
 
-export function getProfile(db: DatabaseSync): KitchenProfile {
-  db.prepare('INSERT OR IGNORE INTO kitchen_profile (id) VALUES (1)').run();
-  const row = db
-    .prepare('SELECT * FROM kitchen_profile WHERE id = 1')
-    .get() as unknown as KitchenProfileRow;
+export class DishNotFoundError extends Error {
+  constructor(dishId: number) {
+    super(`Meal plan dish ${dishId} not found`);
+    this.name = 'DishNotFoundError';
+  }
+}
+
+async function syncSlotSummaryFromDishes(
+  db: DbClient,
+  householdId: string,
+  slotId: number
+): Promise<void> {
+  const dishRows = await db.queryAll<MealPlanSlotDishRow>(
+    'SELECT * FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ? ORDER BY position ASC, id ASC',
+    [slotId, householdId]
+  );
+
+  if (dishRows.length === 0) {
+    await db.run(
+      'UPDATE meal_plan_slots SET recipe_id = NULL, custom_title = NULL, is_cooked = 0 WHERE id = ? AND household_id = ?',
+      [slotId, householdId]
+    );
+    return;
+  }
+
+  const first = dishRows[0];
+  const allCooked = dishRows.every((d) => d.is_cooked === 1) ? 1 : 0;
+  await db.run(
+    'UPDATE meal_plan_slots SET recipe_id = ?, custom_title = ?, is_cooked = ? WHERE id = ? AND household_id = ?',
+    [first.recipe_id, first.custom_title, allCooked, slotId, householdId]
+  );
+}
+
+export async function getProfile(db: DbClient, householdId: string): Promise<KitchenProfile> {
+  await db.run(
+    'INSERT INTO kitchen_profile (household_id) VALUES (?) ON CONFLICT (household_id) DO NOTHING',
+    [householdId]
+  );
+  const row = await db.queryOne<KitchenProfileRow>(
+    'SELECT * FROM kitchen_profile WHERE household_id = ?',
+    [householdId]
+  );
+  if (!row) {
+    throw new Error(`Kitchen profile missing for household ${householdId}`);
+  }
   return mapProfileRow(row);
 }
 
-export function updateProfile(
-  db: DatabaseSync,
+export async function updateProfile(
+  db: DbClient,
+  householdId: string,
   patch: UpdateProfileInput
-): KitchenProfile {
-  const current = getProfile(db);
+): Promise<KitchenProfile> {
+  const current = await getProfile(db, householdId);
 
   const nextServings = patch.servings ?? current.servings;
   const nextCookingDays = patch.cooking_days ?? current.cooking_days;
@@ -86,65 +139,101 @@ export function updateProfile(
       ? Number(patch.onboarding_completed)
       : Number(current.onboarding_completed);
 
-  db.prepare(`
-    UPDATE kitchen_profile
-    SET servings = ?,
-        cooking_days = ?,
-        priorities = ?,
-        appliances = ?,
-        dietary = ?,
-        dislikes = ?,
-        cuisines = ?,
-        onboarding_completed = ?,
-        updated_at = datetime('now')
-    WHERE id = 1
-  `).run(
-    nextServings,
-    JSON.stringify(nextCookingDays),
-    JSON.stringify(nextPriorities),
-    JSON.stringify(nextAppliances),
-    JSON.stringify(nextDietary),
-    JSON.stringify(nextDislikes),
-    JSON.stringify(nextCuisines),
-    nextOnboarding
+  await db.run(
+    `UPDATE kitchen_profile
+     SET servings = ?,
+         cooking_days = ?,
+         priorities = ?,
+         appliances = ?,
+         dietary = ?,
+         dislikes = ?,
+         cuisines = ?,
+         onboarding_completed = ?,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE household_id = ?`,
+    [
+      nextServings,
+      JSON.stringify(nextCookingDays),
+      JSON.stringify(nextPriorities),
+      JSON.stringify(nextAppliances),
+      JSON.stringify(nextDietary),
+      JSON.stringify(nextDislikes),
+      JSON.stringify(nextCuisines),
+      nextOnboarding,
+      householdId,
+    ]
   );
 
-  return getProfile(db);
+  return getProfile(db, householdId);
 }
 
-export function ensureMealPlanSlots(db: DatabaseSync): void {
-  const insertSlot = db.prepare(
-    'INSERT OR IGNORE INTO meal_plan_slots (day_of_week, meal_type) VALUES (?, ?)'
-  );
+export async function ensureMealPlanSlots(db: DbClient, householdId: string): Promise<void> {
   for (const day of DAYS_OF_WEEK) {
     for (const mealType of MEAL_TYPES) {
-      insertSlot.run(day, mealType);
+      await db.run(
+        `INSERT INTO meal_plan_slots (household_id, day_of_week, meal_type)
+         VALUES (?, ?, ?)
+         ON CONFLICT (household_id, day_of_week, meal_type) DO NOTHING`,
+        [householdId, day, mealType]
+      );
     }
   }
 }
 
-function hydrateSlots(
-  db: DatabaseSync,
+async function hydrateSlots(
+  db: DbClient,
+  householdId: string,
   rows: MealPlanSlotRow[]
-): MealPlanSlotWithRecipe[] {
-  const pantryRows = db
-    .prepare('SELECT * FROM pantry_items')
-    .all() as unknown as PantryItemRow[];
+): Promise<MealPlanSlotWithRecipe[]> {
+  if (rows.length === 0) return [];
+
+  const pantryRows = await db.queryAll<PantryItemRow>(
+    'SELECT * FROM pantry_items WHERE household_id = ?',
+    [householdId]
+  );
   const pantryMap = buildPantryLookup(pantryRows.map(mapPantryRow));
 
+  const slotIds = rows.map((r) => r.id);
+  const slotPlaceholders = slotIds.map(() => '?').join(',');
+  const dishRows = await db.queryAll<MealPlanSlotDishRow>(
+    `SELECT * FROM meal_plan_slot_dishes
+     WHERE household_id = ? AND slot_id IN (${slotPlaceholders})
+     ORDER BY position ASC, id ASC`,
+    [householdId, ...slotIds]
+  );
+
   const recipeIds = Array.from(
-    new Set(rows.map((r) => r.recipe_id).filter((id): id is number => id !== null))
+    new Set([
+      ...rows.map((r) => r.recipe_id).filter((id): id is number => id !== null),
+      ...dishRows.map((d) => d.recipe_id).filter((id): id is number => id !== null),
+    ])
   );
 
   const recipeMap = new Map<number, RecipeSuggestion>();
   if (recipeIds.length > 0) {
     const placeholders = recipeIds.map(() => '?').join(',');
-    const recipeRows = db
-      .prepare(`SELECT * FROM recipes WHERE id IN (${placeholders})`)
-      .all(...recipeIds) as unknown as RecipeRow[];
+    const recipeRows = await db.queryAll<RecipeRow>(
+      `SELECT * FROM recipes WHERE household_id = ? AND id IN (${placeholders})`,
+      [householdId, ...recipeIds]
+    );
     for (const row of recipeRows) {
       recipeMap.set(row.id, evaluateRecipe(mapRecipeRow(row), pantryMap));
     }
+  }
+
+  const dishesBySlot = new Map<number, MealPlanDish[]>();
+  for (const d of dishRows) {
+    const list = dishesBySlot.get(d.slot_id) ?? [];
+    list.push({
+      id: d.id,
+      slot_id: d.slot_id,
+      recipe_id: d.recipe_id,
+      custom_title: d.custom_title,
+      is_cooked: Boolean(d.is_cooked),
+      position: d.position,
+      recipe: d.recipe_id !== null ? (recipeMap.get(d.recipe_id) ?? null) : null,
+    });
+    dishesBySlot.set(d.slot_id, list);
   }
 
   const dayIndex = new Map<DayOfWeek, number>(DAYS_OF_WEEK.map((d, idx) => [d, idx]));
@@ -156,24 +245,39 @@ function hydrateSlots(
     return (mealIndex.get(a.meal_type) ?? 0) - (mealIndex.get(b.meal_type) ?? 0);
   });
 
-  return sorted.map((row) => ({
-    id: row.id,
-    day_of_week: row.day_of_week,
-    meal_type: row.meal_type,
-    recipe_id: row.recipe_id,
-    custom_title: row.custom_title,
-    is_locked: Boolean(row.is_locked),
-    is_cooked: Boolean(row.is_cooked),
-    recipe: row.recipe_id !== null ? (recipeMap.get(row.recipe_id) ?? null) : null,
-  }));
+  return sorted.map((row) => {
+    const dishes = dishesBySlot.get(row.id) ?? [];
+    const primary = dishes[0];
+    const primaryRecipeId = primary ? primary.recipe_id : row.recipe_id;
+    const primaryCustomTitle = primary ? primary.custom_title : row.custom_title;
+    const primaryRecipe =
+      primary?.recipe ??
+      (primaryRecipeId !== null ? (recipeMap.get(primaryRecipeId) ?? null) : null);
+
+    return {
+      id: row.id,
+      day_of_week: row.day_of_week,
+      meal_type: row.meal_type,
+      recipe_id: primaryRecipeId,
+      custom_title: primaryCustomTitle,
+      is_locked: Boolean(row.is_locked),
+      is_cooked: Boolean(row.is_cooked),
+      recipe: primaryRecipe,
+      dishes,
+    };
+  });
 }
 
-export function getMealPlan(db: DatabaseSync): MealPlanSlotWithRecipe[] {
-  ensureMealPlanSlots(db);
-  const rows = db
-    .prepare('SELECT * FROM meal_plan_slots')
-    .all() as unknown as MealPlanSlotRow[];
-  return hydrateSlots(db, rows);
+export async function getMealPlan(
+  db: DbClient,
+  householdId: string
+): Promise<MealPlanSlotWithRecipe[]> {
+  await ensureMealPlanSlots(db, householdId);
+  const rows = await db.queryAll<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE household_id = ?',
+    [householdId]
+  );
+  return hydrateSlots(db, householdId, rows);
 }
 
 function scorePlannerCandidate(
@@ -187,7 +291,6 @@ function scorePlannerCandidate(
   if (candidate.canCookNow) score += 35;
   score += candidate.usesPerishableCount * 20;
 
-  // Preferred cuisines boost (strong priority so selecting e.g. South Indian actually picks South Indian)
   if (
     profile.cuisines.length > 0 &&
     profile.cuisines.some((c) => c.toLowerCase() === candidate.cuisine.toLowerCase())
@@ -195,7 +298,6 @@ function scorePlannerCandidate(
     score += 150;
   }
 
-  // Kitchen priorities boost
   const totalMinutes = candidate.prep_minutes + candidate.cook_minutes;
   const prioritiesLower = profile.priorities.map((p) => p.toLowerCase());
   if (prioritiesLower.some((p) => p.includes('quick'))) {
@@ -216,7 +318,6 @@ function scorePlannerCandidate(
     if (avgInr <= 75) score += 15;
   }
 
-  // Variety & anti-repetition penalties
   if (usageCount === 0) score += 12;
   if (usageCount >= 2) score -= 1000;
   if (prevDayIds.has(candidate.id)) score -= 500;
@@ -225,14 +326,15 @@ function scorePlannerCandidate(
   return score;
 }
 
-export function generateMealPlan(
-  db: DatabaseSync,
+export async function generateMealPlan(
+  db: DbClient,
+  householdId: string,
   options: {
     respectLocked?: boolean;
     days?: DayOfWeek[];
     mealTypes?: MealType[];
   } = {}
-): MealPlanSlotWithRecipe[] {
+): Promise<MealPlanSlotWithRecipe[]> {
   const respectLocked = options.respectLocked ?? true;
   const targetDaysSet =
     options.days && options.days.length > 0 ? new Set(options.days) : null;
@@ -240,21 +342,26 @@ export function generateMealPlan(
     options.mealTypes && options.mealTypes.length > 0
       ? new Set(options.mealTypes)
       : null;
-  ensureMealPlanSlots(db);
 
-  const profile = getProfile(db);
+  await ensureMealPlanSlots(db, householdId);
+
+  const profile = await getProfile(db, householdId);
   const cookingDaysSet = new Set(profile.cooking_days);
 
-  const existingRows = db
-    .prepare('SELECT * FROM meal_plan_slots')
-    .all() as unknown as MealPlanSlotRow[];
+  const existingRows = await db.queryAll<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE household_id = ?',
+    [householdId]
+  );
   const slotMap = new Map<string, MealPlanSlotRow>(
     existingRows.map((r) => [`${r.day_of_week}:${r.meal_type}`, r])
   );
 
-  const profileSuggestions = scoreRecipes(db, { respectProfile: true });
-  // Fallback pool preserving dietary/dislikes even if an appliance combo lacks a specific mealType
-  const allSuggestions = scoreRecipes(db, { respectProfile: false });
+  const profileSuggestions = (
+    await scoreRecipes(db, { respectProfile: true }, householdId)
+  ).filter((r) => r.dish_role !== 'side');
+  const allSuggestions = (
+    await scoreRecipes(db, { respectProfile: false }, householdId)
+  ).filter((r) => r.dish_role !== 'side');
 
   const usageCounts = new Map<number, number>();
   for (const row of existingRows) {
@@ -269,18 +376,10 @@ export function generateMealPlan(
 
   let prevDayRecipeIds = new Set<number>();
 
-  db.exec('BEGIN');
-  try {
-    const updateSlotStmt = db.prepare(`
-      UPDATE meal_plan_slots
-      SET recipe_id = ?, custom_title = ?, is_locked = ?, is_cooked = ?
-      WHERE day_of_week = ? AND meal_type = ?
-    `);
-
+  await db.transaction(async (tx) => {
     for (const day of DAYS_OF_WEEK) {
       const currentDayRecipeIds = new Set<number>();
       const daySelected = !targetDaysSet || targetDaysSet.has(day);
-      // If the user explicitly picked specific days, allow generating for them even if normally Rest/Flex
       const isCookingDay = targetDaysSet ? daySelected : cookingDaysSet.has(day);
 
       for (const mealType of MEAL_TYPES) {
@@ -297,11 +396,21 @@ export function generateMealPlan(
         }
 
         if (!isCookingDay) {
-          updateSlotStmt.run(null, null, 0, 0, day, mealType);
+          if (slot) {
+            await tx.run(
+              'DELETE FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ?',
+              [slot.id, householdId]
+            );
+          }
+          await tx.run(
+            `UPDATE meal_plan_slots
+             SET recipe_id = NULL, custom_title = NULL, is_locked = 0, is_cooked = 0
+             WHERE household_id = ? AND day_of_week = ? AND meal_type = ?`,
+            [householdId, day, mealType]
+          );
           continue;
         }
 
-        // Gather candidates for this mealType
         let candidates = profileSuggestions.filter((r) =>
           r.meal_types.includes(mealType)
         );
@@ -309,7 +418,6 @@ export function generateMealPlan(
           candidates = profileSuggestions;
         }
         if (candidates.length === 0) {
-          // Last-resort fallback preserving dietary constraints via tag check
           const dietaryLower = profile.dietary.map((d) => d.toLowerCase());
           candidates = allSuggestions.filter((r) => {
             if (!r.meal_types.includes(mealType)) return false;
@@ -329,11 +437,21 @@ export function generateMealPlan(
         }
 
         if (candidates.length === 0) {
-          updateSlotStmt.run(null, null, 0, 0, day, mealType);
+          if (slot) {
+            await tx.run(
+              'DELETE FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ?',
+              [slot.id, householdId]
+            );
+          }
+          await tx.run(
+            `UPDATE meal_plan_slots
+             SET recipe_id = NULL, custom_title = NULL, is_locked = 0, is_cooked = 0
+             WHERE household_id = ? AND day_of_week = ? AND meal_type = ?`,
+            [householdId, day, mealType]
+          );
           continue;
         }
 
-        // Strongly prefer candidates matching the user's selected cuisines when available
         if (profile.cuisines.length > 0) {
           const preferredSet = new Set(profile.cuisines.map((c) => c.toLowerCase()));
           const preferredCandidates = candidates.filter((c) =>
@@ -364,39 +482,56 @@ export function generateMealPlan(
 
         usageCounts.set(best.id, (usageCounts.get(best.id) ?? 0) + 1);
         currentDayRecipeIds.add(best.id);
-        updateSlotStmt.run(best.id, null, 0, 0, day, mealType);
+        await tx.run(
+          `UPDATE meal_plan_slots
+           SET recipe_id = ?, custom_title = NULL, is_locked = 0, is_cooked = 0
+           WHERE household_id = ? AND day_of_week = ? AND meal_type = ?`,
+          [best.id, householdId, day, mealType]
+        );
+        if (slot) {
+          await tx.run(
+            'DELETE FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ?',
+            [slot.id, householdId]
+          );
+          await tx.run(
+            `INSERT INTO meal_plan_slot_dishes (household_id, slot_id, recipe_id, custom_title, is_cooked, position)
+             VALUES (?, ?, ?, NULL, 0, 0)`,
+            [householdId, slot.id, best.id]
+          );
+        }
       }
 
       prevDayRecipeIds = currentDayRecipeIds;
     }
+  });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  return getMealPlan(db);
+  return getMealPlan(db, householdId);
 }
 
-export function updateMealPlanSlot(
-  db: DatabaseSync,
+export async function updateMealPlanSlot(
+  db: DbClient,
+  householdId: string,
   input: UpdateMealPlanSlotInput
-): MealPlanSlotWithRecipe {
-  ensureMealPlanSlots(db);
+): Promise<MealPlanSlotWithRecipe> {
+  await ensureMealPlanSlots(db, householdId);
 
   if (input.recipe_id !== undefined && input.recipe_id !== null) {
-    const exists = db
-      .prepare('SELECT id FROM recipes WHERE id = ?')
-      .get(input.recipe_id) as { id: number } | undefined;
+    const exists = await db.queryOne<{ id: number }>(
+      'SELECT id FROM recipes WHERE id = ? AND household_id = ?',
+      [input.recipe_id, householdId]
+    );
     if (!exists) {
       throw new RecipeNotFoundError(input.recipe_id);
     }
   }
 
-  const existing = db
-    .prepare('SELECT * FROM meal_plan_slots WHERE day_of_week = ? AND meal_type = ?')
-    .get(input.day_of_week, input.meal_type) as unknown as MealPlanSlotRow;
+  const existing = await db.queryOne<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE household_id = ? AND day_of_week = ? AND meal_type = ?',
+    [householdId, input.day_of_week, input.meal_type]
+  );
+  if (!existing) {
+    throw new Error(`Meal plan slot not found: ${input.day_of_week} ${input.meal_type}`);
+  }
 
   const nextRecipeId =
     input.recipe_id !== undefined ? input.recipe_id : existing.recipe_id;
@@ -409,32 +544,211 @@ export function updateMealPlanSlot(
 
   const flippedToCooked = existing.is_cooked === 0 && nextCooked === 1;
 
-  db.exec('BEGIN');
-  try {
-    db.prepare(`
-      UPDATE meal_plan_slots
-      SET recipe_id = ?, custom_title = ?, is_locked = ?, is_cooked = ?
-      WHERE id = ?
-    `).run(nextRecipeId, nextCustomTitle, nextLocked, nextCooked, existing.id);
+  await db.transaction(async (tx) => {
+    await tx.run(
+      `UPDATE meal_plan_slots
+       SET recipe_id = ?, custom_title = ?, is_locked = ?, is_cooked = ?
+       WHERE id = ? AND household_id = ?`,
+      [nextRecipeId, nextCustomTitle, nextLocked, nextCooked, existing.id, householdId]
+    );
 
-    if (flippedToCooked && nextRecipeId !== null) {
-      const recipeRow = db
-        .prepare('SELECT * FROM recipes WHERE id = ?')
-        .get(nextRecipeId) as unknown as RecipeRow | undefined;
-
-      if (recipeRow) {
-        softenRecipePerishables(db, mapRecipeRow(recipeRow), 2);
+    if (input.recipe_id !== undefined || input.custom_title !== undefined) {
+      if (nextRecipeId === null && nextCustomTitle === null) {
+        await tx.run(
+          'DELETE FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ?',
+          [existing.id, householdId]
+        );
+      } else {
+        const firstDish = await tx.queryOne<{ id: number }>(
+          'SELECT id FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ? ORDER BY position ASC, id ASC LIMIT 1',
+          [existing.id, householdId]
+        );
+        if (firstDish) {
+          await tx.run(
+            'UPDATE meal_plan_slot_dishes SET recipe_id = ?, custom_title = ?, is_cooked = ? WHERE id = ? AND household_id = ?',
+            [nextRecipeId, nextCustomTitle, nextCooked, firstDish.id, householdId]
+          );
+        } else {
+          await tx.run(
+            'INSERT INTO meal_plan_slot_dishes (household_id, slot_id, recipe_id, custom_title, is_cooked, position) VALUES (?, ?, ?, ?, ?, 0)',
+            [householdId, existing.id, nextRecipeId, nextCustomTitle, nextCooked]
+          );
+        }
       }
+    } else if (input.is_cooked !== undefined) {
+      await tx.run(
+        'UPDATE meal_plan_slot_dishes SET is_cooked = ? WHERE slot_id = ? AND household_id = ?',
+        [nextCooked, existing.id, householdId]
+      );
     }
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+    if (flippedToCooked && nextRecipeId !== null) {
+      const recipeRow = await tx.queryOne<RecipeRow>(
+        'SELECT * FROM recipes WHERE id = ? AND household_id = ?',
+        [nextRecipeId, householdId]
+      );
+
+      if (recipeRow) {
+        await softenRecipePerishables(tx, mapRecipeRow(recipeRow), 2, householdId);
+      }
+    }
+  });
+
+  const updatedRow = await db.queryOne<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE id = ? AND household_id = ?',
+    [existing.id, householdId]
+  );
+  if (!updatedRow) {
+    throw new Error('Updated slot missing');
+  }
+  return (await hydrateSlots(db, householdId, [updatedRow]))[0];
+}
+
+export async function addDishToMealPlanSlot(
+  db: DbClient,
+  householdId: string,
+  input: {
+    day_of_week: DayOfWeek;
+    meal_type: MealType;
+    recipe_id?: number | null;
+    custom_title?: string | null;
+  }
+): Promise<MealPlanSlotWithRecipe> {
+  await ensureMealPlanSlots(db, householdId);
+
+  if (input.recipe_id !== undefined && input.recipe_id !== null) {
+    const exists = await db.queryOne<{ id: number }>(
+      'SELECT id FROM recipes WHERE id = ? AND household_id = ?',
+      [input.recipe_id, householdId]
+    );
+    if (!exists) {
+      throw new RecipeNotFoundError(input.recipe_id);
+    }
   }
 
-  const updatedRow = db
-    .prepare('SELECT * FROM meal_plan_slots WHERE id = ?')
-    .get(existing.id) as unknown as MealPlanSlotRow;
-  return hydrateSlots(db, [updatedRow])[0];
+  const slot = await db.queryOne<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE household_id = ? AND day_of_week = ? AND meal_type = ?',
+    [householdId, input.day_of_week, input.meal_type]
+  );
+  if (!slot) {
+    throw new Error(`Meal plan slot not found: ${input.day_of_week} ${input.meal_type}`);
+  }
+
+  const maxPosRow = await db.queryOne<{ max_pos: number }>(
+    'SELECT COALESCE(MAX(position), -1) AS max_pos FROM meal_plan_slot_dishes WHERE slot_id = ? AND household_id = ?',
+    [slot.id, householdId]
+  );
+  const nextPosition = Number(maxPosRow?.max_pos ?? -1) + 1;
+
+  await db.transaction(async (tx) => {
+    await tx.run(
+      'INSERT INTO meal_plan_slot_dishes (household_id, slot_id, recipe_id, custom_title, is_cooked, position) VALUES (?, ?, ?, ?, 0, ?)',
+      [householdId, slot.id, input.recipe_id ?? null, input.custom_title ?? null, nextPosition]
+    );
+    await syncSlotSummaryFromDishes(tx, householdId, slot.id);
+  });
+
+  const updatedRow = await db.queryOne<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE id = ? AND household_id = ?',
+    [slot.id, householdId]
+  );
+  if (!updatedRow) {
+    throw new Error('Updated slot missing');
+  }
+  return (await hydrateSlots(db, householdId, [updatedRow]))[0];
+}
+
+export async function updateMealPlanDish(
+  db: DbClient,
+  householdId: string,
+  dishId: number,
+  input: {
+    recipe_id?: number | null;
+    custom_title?: string | null;
+    is_cooked?: boolean;
+  }
+): Promise<MealPlanSlotWithRecipe> {
+  const existing = await db.queryOne<MealPlanSlotDishRow>(
+    'SELECT * FROM meal_plan_slot_dishes WHERE id = ? AND household_id = ?',
+    [dishId, householdId]
+  );
+  if (!existing) {
+    throw new DishNotFoundError(dishId);
+  }
+
+  if (input.recipe_id !== undefined && input.recipe_id !== null) {
+    const exists = await db.queryOne<{ id: number }>(
+      'SELECT id FROM recipes WHERE id = ? AND household_id = ?',
+      [input.recipe_id, householdId]
+    );
+    if (!exists) {
+      throw new RecipeNotFoundError(input.recipe_id);
+    }
+  }
+
+  const nextRecipeId =
+    input.recipe_id !== undefined ? input.recipe_id : existing.recipe_id;
+  const nextCustomTitle =
+    input.custom_title !== undefined ? input.custom_title : existing.custom_title;
+  const nextCooked =
+    input.is_cooked !== undefined ? Number(input.is_cooked) : existing.is_cooked;
+  const flippedToCooked = existing.is_cooked === 0 && nextCooked === 1;
+
+  await db.transaction(async (tx) => {
+    await tx.run(
+      'UPDATE meal_plan_slot_dishes SET recipe_id = ?, custom_title = ?, is_cooked = ? WHERE id = ? AND household_id = ?',
+      [nextRecipeId, nextCustomTitle, nextCooked, dishId, householdId]
+    );
+    await syncSlotSummaryFromDishes(tx, householdId, existing.slot_id);
+
+    if (flippedToCooked && nextRecipeId !== null) {
+      const recipeRow = await tx.queryOne<RecipeRow>(
+        'SELECT * FROM recipes WHERE id = ? AND household_id = ?',
+        [nextRecipeId, householdId]
+      );
+      if (recipeRow) {
+        await softenRecipePerishables(tx, mapRecipeRow(recipeRow), 2, householdId);
+      }
+    }
+  });
+
+  const updatedRow = await db.queryOne<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE id = ? AND household_id = ?',
+    [existing.slot_id, householdId]
+  );
+  if (!updatedRow) {
+    throw new Error('Updated slot missing');
+  }
+  return (await hydrateSlots(db, householdId, [updatedRow]))[0];
+}
+
+export async function removeDishFromMealPlanSlot(
+  db: DbClient,
+  householdId: string,
+  dishId: number
+): Promise<MealPlanSlotWithRecipe> {
+  const existing = await db.queryOne<MealPlanSlotDishRow>(
+    'SELECT * FROM meal_plan_slot_dishes WHERE id = ? AND household_id = ?',
+    [dishId, householdId]
+  );
+  if (!existing) {
+    throw new DishNotFoundError(dishId);
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.run(
+      'DELETE FROM meal_plan_slot_dishes WHERE id = ? AND household_id = ?',
+      [dishId, householdId]
+    );
+    await syncSlotSummaryFromDishes(tx, householdId, existing.slot_id);
+  });
+
+  const updatedRow = await db.queryOne<MealPlanSlotRow>(
+    'SELECT * FROM meal_plan_slots WHERE id = ? AND household_id = ?',
+    [existing.slot_id, householdId]
+  );
+  if (!updatedRow) {
+    throw new Error('Updated slot missing');
+  }
+  return (await hydrateSlots(db, householdId, [updatedRow]))[0];
 }

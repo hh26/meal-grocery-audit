@@ -3,11 +3,13 @@ import {
   CalendarDays,
   ChefHat,
   Flame,
+  LogOut,
   Package,
   Search,
   Settings,
   ShoppingBasket,
   Timer,
+  Users,
   X,
 } from 'lucide-react';
 import type { PantrySummary } from '../types/api';
@@ -34,6 +36,10 @@ interface LayoutShellProps {
   copilotOpen: boolean;
   onToggleCopilot: () => void;
   onOpenSettings: () => void;
+  onOpenHousehold: () => void;
+  householdName?: string;
+  userEmail?: string | null;
+  onSignOut?: () => void;
   rightPanel?: ReactNode;
   children: ReactNode;
 }
@@ -66,6 +72,10 @@ export function LayoutShell({
   copilotOpen: _copilotOpen,
   onToggleCopilot: _onToggleCopilot,
   onOpenSettings,
+  onOpenHousehold,
+  householdName,
+  userEmail,
+  onSignOut,
   rightPanel,
   children,
 }: LayoutShellProps) {
@@ -73,19 +83,29 @@ export function LayoutShell({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA' &&
-        document.activeElement?.tagName !== 'SELECT'
-      ) {
+      const tag = document.activeElement?.tagName;
+      const isEditing =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        (document.activeElement as HTMLElement | null)?.isContentEditable;
+      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
+        return;
+      }
+
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < NAV_ITEMS.length && e.key >= '1' && e.key <= '5') {
+        e.preventDefault();
+        onTabChange(NAV_ITEMS[idx].key);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [onTabChange]);
 
   function getBadgeCount(tab: ActiveTab): number | null {
     if (tab === 'shop-list' && shopRemainingCount > 0) return shopRemainingCount;
@@ -161,6 +181,19 @@ export function LayoutShell({
 
           <button
             type="button"
+            onClick={onOpenHousehold}
+            aria-label="Household & Sharing"
+            title={householdName ? `Household: ${householdName}` : 'Household & Sharing'}
+            className="h-9 px-2.5 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Users className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+            <span className="hidden lg:inline text-[12.5px] font-medium max-w-[110px] truncate">
+              {householdName || 'Household'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenSettings}
             aria-label="Kitchen settings"
             title={
@@ -175,6 +208,18 @@ export function LayoutShell({
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#B91C1C]" />
             )}
           </button>
+
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="Sign out"
+              title={userEmail ? `Signed in as ${userEmail} — Sign out` : 'Sign out'}
+              className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#FCA5A5] text-[#575148] hover:text-[#991B1B] flex items-center justify-center transition-colors"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          )}
         </div>
       </header>
 

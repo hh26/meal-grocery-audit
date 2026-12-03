@@ -44,15 +44,72 @@ export class ApiError extends Error {
   }
 }
 
+export interface HouseholdInfo {
+  id: string;
+  name: string;
+  invite_code: string;
+  role: 'owner' | 'member';
+  joined_at: string;
+}
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL?.trim() || '').replace(/\/+$/, '');
+const HOUSEHOLD_STORAGE_KEY = 'osmp_household_id';
+
+let authTokenProvider: (() => Promise<string | null>) | null = null;
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function setAuthTokenProvider(provider: (() => Promise<string | null>) | null): void {
+  authTokenProvider = provider;
+}
+
+export function setOnUnauthorized(handler: (() => void) | null): void {
+  onUnauthorizedHandler = handler;
+}
+
+export function getActiveHouseholdId(): string | null {
+  try {
+    return window.localStorage.getItem(HOUSEHOLD_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveHouseholdId(householdId: string | null): void {
+  try {
+    if (householdId) {
+      window.localStorage.setItem(HOUSEHOLD_STORAGE_KEY, householdId);
+    } else {
+      window.localStorage.removeItem(HOUSEHOLD_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const fullUrl = API_BASE_URL && url.startsWith('/api') ? `${API_BASE_URL}${url}` : url;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  };
+
+  if (authTokenProvider) {
+    const token = await authTokenProvider();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const householdId = getActiveHouseholdId();
+  if (householdId) {
+    headers['X-Household-Id'] = householdId;
+  }
+
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetch(fullUrl, {
       ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(init?.headers ?? {}),
-      },
+      headers,
     });
   } catch {
     throw new ApiError(
@@ -72,6 +129,9 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && onUnauthorizedHandler) {
+      onUnauthorizedHandler();
+    }
     const errObj = payload as { error?: string; details?: unknown } | null;
     throw new ApiError(
       errObj?.error || `Request failed with status ${response.status}`,
@@ -120,6 +180,8 @@ function normalizeRecipe(raw: Record<string, unknown>): RecipeSuggestion {
     servings: Number(raw.servings ?? 2),
     protein_grams: Number(raw.protein_grams ?? 0),
     calories: Number(raw.calories ?? 0),
+    dish_role: raw.dish_role === 'side' ? 'side' : 'main',
+    is_favorite: Boolean(raw.is_favorite),
     ingredients,
     steps,
     prep_tasks: prepTasks,
@@ -155,6 +217,31 @@ function normalizeSlot(raw: Record<string, unknown>): MealPlanSlotWithRecipe {
       ? (raw.recipe as Record<string, unknown>)
       : null;
 
+  const rawDishes = Array.isArray(raw.dishes)
+    ? (raw.dishes as Array<Record<string, unknown>>)
+    : [];
+  const dishes = rawDishes.map((d) => {
+    const dRecipe =
+      d.recipe && typeof d.recipe === 'object'
+        ? normalizeRecipe(d.recipe as Record<string, unknown>)
+        : null;
+    return {
+      id: Number(d.id ?? 0),
+      slot_id: Number(d.slot_id ?? raw.id ?? 0),
+      recipe_id:
+        d.recipe_id === null || d.recipe_id === undefined
+          ? null
+          : Number(d.recipe_id),
+      custom_title:
+        d.custom_title === null || d.custom_title === undefined
+          ? null
+          : String(d.custom_title),
+      is_cooked: Boolean(d.is_cooked),
+      position: Number(d.position ?? 0),
+      recipe: dRecipe,
+    };
+  });
+
   return {
     id: Number(raw.id ?? 0),
     day_of_week: String(raw.day_of_week) as DayOfWeek,
@@ -170,6 +257,7 @@ function normalizeSlot(raw: Record<string, unknown>): MealPlanSlotWithRecipe {
     is_locked: Boolean(raw.is_locked),
     is_cooked: Boolean(raw.is_cooked),
     recipe: rawRecipe ? normalizeRecipe(rawRecipe) : null,
+    dishes,
   };
 }
 
@@ -178,6 +266,8 @@ function normalizeChecklistItem(raw: Record<string, unknown>): ChecklistItem {
     id: Number(raw.id ?? 0),
     ingredient_name: String(raw.ingredient_name ?? ''),
     normalized_name: String(raw.normalized_name ?? ''),
+    search_name: raw.search_name ? String(raw.search_name) : undefined,
+    brand: raw.brand ? String(raw.brand) : '',
     item_type: raw.item_type === 'household' ? 'household' : 'grocery',
     shop_bucket: String(raw.shop_bucket ?? 'Kirana') as ShopBucket,
     pack_label: String(raw.pack_label ?? '1 pack'),
@@ -239,6 +329,7 @@ export interface CreateRecipeInput {
   servings?: number;
   protein_grams?: number;
   calories?: number;
+  dish_role?: 'main' | 'side';
   ingredients?: Array<{
     name: string;
     normalizedName?: string;
@@ -434,6 +525,52 @@ export const api = {
     return { slot: normalizeSlot(raw.slot) };
   },
 
+  async addDishToMealPlanSlot(body: {
+    day_of_week: DayOfWeek;
+    meal_type: MealType;
+    recipe_id?: number | null;
+    custom_title?: string | null;
+  }): Promise<{ slot: MealPlanSlotWithRecipe }> {
+    const raw = await requestJson<{ slot: Record<string, unknown> }>(
+      '/api/meal-plan/slot/dishes',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+    return { slot: normalizeSlot(raw.slot) };
+  },
+
+  async updateMealPlanDish(
+    dishId: number,
+    body: {
+      recipe_id?: number | null;
+      custom_title?: string | null;
+      is_cooked?: boolean;
+    },
+  ): Promise<{ slot: MealPlanSlotWithRecipe }> {
+    const raw = await requestJson<{ slot: Record<string, unknown> }>(
+      `/api/meal-plan/dish/${dishId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+    );
+    return { slot: normalizeSlot(raw.slot) };
+  },
+
+  async removeMealPlanDish(
+    dishId: number,
+  ): Promise<{ slot: MealPlanSlotWithRecipe }> {
+    const raw = await requestJson<{ slot: Record<string, unknown> }>(
+      `/api/meal-plan/dish/${dishId}`,
+      {
+        method: 'DELETE',
+      },
+    );
+    return { slot: normalizeSlot(raw.slot) };
+  },
+
   async getChecklist(bucket?: string): Promise<ChecklistResponse> {
     const query = new URLSearchParams();
     if (bucket && bucket !== 'All Shops') {
@@ -443,6 +580,7 @@ export const api = {
     const raw = await requestJson<{
       items: Record<string, unknown>[];
       totals: ChecklistResponse['totals'];
+      householdCatalog?: ChecklistResponse['householdCatalog'];
     }>(`/api/checklist${qs ? `?${qs}` : ''}`);
     return {
       items: (raw.items ?? []).map(normalizeChecklistItem),
@@ -453,6 +591,52 @@ export const api = {
         checkedCount: 0,
         byBucket: {},
       },
+      householdCatalog: raw.householdCatalog ?? [],
+    };
+  },
+
+  async toggleAllChecklistItems(body: {
+    is_checked: boolean;
+    shop_bucket?: string;
+    item_type?: 'grocery' | 'household';
+  }): Promise<ChecklistResponse> {
+    const raw = await requestJson<{
+      items: Record<string, unknown>[];
+      totals: ChecklistResponse['totals'];
+      householdCatalog?: ChecklistResponse['householdCatalog'];
+    }>('/api/checklist/toggle-all', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return {
+      items: (raw.items ?? []).map(normalizeChecklistItem),
+      totals: raw.totals ?? {
+        totalInr: 0,
+        remainingInr: 0,
+        totalCount: 0,
+        checkedCount: 0,
+        byBucket: {},
+      },
+      householdCatalog: raw.householdCatalog ?? [],
+    };
+  },
+
+  async toggleFavoriteRecipe(
+    id: number,
+    is_favorite?: boolean,
+  ): Promise<{ recipe: RecipeSuggestion; is_favorite: boolean }> {
+    const raw = await requestJson<{
+      recipe: Record<string, unknown>;
+      is_favorite: boolean;
+    }>(`/api/recipes/${id}/favorite`, {
+      method: 'PATCH',
+      body: JSON.stringify(
+        is_favorite !== undefined ? { is_favorite } : {},
+      ),
+    });
+    return {
+      recipe: normalizeRecipe(raw.recipe),
+      is_favorite: Boolean(raw.is_favorite),
     };
   },
 
@@ -689,5 +873,55 @@ export const api = {
       skippedTitles: raw.skippedTitles ?? [],
       recipes: (raw.recipes ?? []).map(normalizeRecipe),
     };
+  },
+
+  bulkDeletePantry(ids: number[]): Promise<{ deletedCount: number }> {
+    return requestJson<{ deletedCount: number }>('/api/pantry/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+  },
+
+  bulkDeleteRecipes(ids: number[]): Promise<{ deletedCount: number }> {
+    return requestJson<{ deletedCount: number }>('/api/recipes/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+  },
+
+  getHouseholds(): Promise<{
+    activeHouseholdId: string;
+    households: HouseholdInfo[];
+  }> {
+    return requestJson<{
+      activeHouseholdId: string;
+      households: HouseholdInfo[];
+    }>('/api/households');
+  },
+
+  createHousehold(name: string): Promise<{ household: HouseholdInfo }> {
+    return requestJson<{ household: HouseholdInfo }>('/api/households', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  joinHousehold(invite_code: string): Promise<{ household: HouseholdInfo }> {
+    return requestJson<{ household: HouseholdInfo }>('/api/households/join', {
+      method: 'POST',
+      body: JSON.stringify({ invite_code }),
+    });
+  },
+
+  rotateHouseholdInvite(id: string): Promise<{ invite_code: string }> {
+    return requestJson<{ invite_code: string }>(`/api/households/${id}/rotate-invite`, {
+      method: 'POST',
+    });
+  },
+
+  deleteHousehold(id: string): Promise<{ deleted: true; id: string }> {
+    return requestJson<{ deleted: true; id: string }>(`/api/households/${id}`, {
+      method: 'DELETE',
+    });
   },
 };

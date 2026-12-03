@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import {
   mapPantryRow,
   mapPrepTaskRow,
@@ -130,33 +130,43 @@ function buildPantryFallbackTasks(pantryItems: PantryItem[]): Array<{
   return suggestions;
 }
 
-export function getPrepTasks(db: DatabaseSync): PrepTask[] {
-  const rows = db
-    .prepare(`
-      SELECT * FROM prep_tasks
-      ORDER BY is_done ASC, ${CATEGORY_ORDER_SQL} ASC, id ASC
-    `)
-    .all() as unknown as PrepTaskRow[];
+export async function getPrepTasks(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<PrepTask[]> {
+  const rows = await db.queryAll<PrepTaskRow>(
+    `SELECT * FROM prep_tasks
+     WHERE household_id = ?
+     ORDER BY is_done ASC, ${CATEGORY_ORDER_SQL} ASC, id ASC`,
+    [householdId],
+  );
   return rows.map(mapPrepTaskRow);
 }
 
-export function generatePrepTasks(db: DatabaseSync): PrepTask[] {
-  const existingRows = db
-    .prepare('SELECT title, is_done FROM prep_tasks')
-    .all() as unknown as Array<{ title: string; is_done: number }>;
+export async function generatePrepTasks(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<PrepTask[]> {
+  const existingRows = await db.queryAll<{ title: string; is_done: number }>(
+    'SELECT title, is_done FROM prep_tasks WHERE household_id = ?',
+    [householdId],
+  );
   const doneByTitle = new Map<string, number>();
   for (const row of existingRows) {
     doneByTitle.set(normalizeName(row.title), row.is_done);
   }
 
-  const plannedRecipeRows = db
-    .prepare(`
-      SELECT DISTINCT r.*
-      FROM meal_plan_slots m
-      JOIN recipes r ON m.recipe_id = r.id
-      WHERE m.recipe_id IS NOT NULL
-    `)
-    .all() as unknown as RecipeRow[];
+  const plannedRecipeRows = await db.queryAll<RecipeRow>(
+    `SELECT DISTINCT r.*
+     FROM recipes r
+     WHERE r.household_id = ?
+       AND r.id IN (
+         SELECT recipe_id FROM meal_plan_slot_dishes WHERE household_id = ? AND recipe_id IS NOT NULL
+         UNION
+         SELECT recipe_id FROM meal_plan_slots WHERE household_id = ? AND recipe_id IS NOT NULL
+       )`,
+    [householdId, householdId, householdId],
+  );
 
   const consolidated = new Map<string, DraftPrepTask>();
 
@@ -198,9 +208,10 @@ export function generatePrepTasks(db: DatabaseSync): PrepTask[] {
   }
 
   if (consolidated.size < 3) {
-    const pantryRows = db
-      .prepare('SELECT * FROM pantry_items')
-      .all() as unknown as PantryItemRow[];
+    const pantryRows = await db.queryAll<PantryItemRow>(
+      'SELECT * FROM pantry_items WHERE household_id = ?',
+      [householdId],
+    );
     const pantryTasks = buildPantryFallbackTasks(pantryRows.map(mapPantryRow));
     for (const pt of pantryTasks) {
       addDraft(pt);
@@ -208,50 +219,50 @@ export function generatePrepTasks(db: DatabaseSync): PrepTask[] {
     }
   }
 
-  db.exec('BEGIN');
-  try {
-    db.prepare('DELETE FROM prep_tasks').run();
-
-    const insertStmt = db.prepare(`
-      INSERT INTO prep_tasks (
-        title, category, lead_time, storage_note, linked_recipes, is_done
-      ) VALUES (?, ?, ?, ?, ?, ?)
-    `);
+  await db.transaction(async (tx) => {
+    await tx.run('DELETE FROM prep_tasks WHERE household_id = ?', [householdId]);
 
     for (const [key, task] of consolidated.entries()) {
       const preservedDone = doneByTitle.get(key) ?? 0;
-      insertStmt.run(
-        task.title,
-        task.category,
-        task.lead_time,
-        task.storage_note,
-        JSON.stringify(Array.from(task.linked_recipes)),
-        preservedDone
+      await tx.run(
+        `INSERT INTO prep_tasks (
+          household_id, title, category, lead_time, storage_note, linked_recipes, is_done
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          householdId,
+          task.title,
+          task.category,
+          task.lead_time,
+          task.storage_note,
+          JSON.stringify(Array.from(task.linked_recipes)),
+          preservedDone,
+        ],
       );
     }
+  });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  return getPrepTasks(db);
+  return getPrepTasks(db, householdId);
 }
 
-export function updatePrepTask(
-  db: DatabaseSync,
+export async function updatePrepTask(
+  db: DbClient,
   id: number,
-  isDone: boolean
-): PrepTask | null {
-  const existing = db
-    .prepare('SELECT * FROM prep_tasks WHERE id = ?')
-    .get(id) as unknown as PrepTaskRow | undefined;
+  isDone: boolean,
+  householdId = 'default-household',
+): Promise<PrepTask | null> {
+  const existing = await db.queryOne<PrepTaskRow>(
+    'SELECT * FROM prep_tasks WHERE id = ? AND household_id = ?',
+    [id, householdId],
+  );
   if (!existing) return null;
 
-  db.prepare('UPDATE prep_tasks SET is_done = ? WHERE id = ?').run(Number(isDone), id);
-  const updated = db
-    .prepare('SELECT * FROM prep_tasks WHERE id = ?')
-    .get(id) as unknown as PrepTaskRow;
-  return mapPrepTaskRow(updated);
+  await db.run(
+    'UPDATE prep_tasks SET is_done = ? WHERE id = ? AND household_id = ?',
+    [Number(isDone), id, householdId],
+  );
+  const updated = await db.queryOne<PrepTaskRow>(
+    'SELECT * FROM prep_tasks WHERE id = ? AND household_id = ?',
+    [id, householdId],
+  );
+  return updated ? mapPrepTaskRow(updated) : null;
 }

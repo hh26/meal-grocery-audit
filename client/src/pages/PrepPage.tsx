@@ -168,7 +168,7 @@ export function PrepPage({
               role="tab"
               aria-selected={active}
               onClick={() => setActiveCategory(category)}
-              className={`h-8 px-3 rounded-full text-[12px] font-medium border transition-colors ${
+              className={`h-9 sm:h-8 px-3 rounded-full text-[12px] font-medium border whitespace-nowrap shrink-0 transition-colors ${
                 active
                   ? 'bg-[#1C1A17] text-[#FAF7F2] border-[#1C1A17]'
                   : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'

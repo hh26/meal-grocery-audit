@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
-  Bot,
   Check,
   Play,
   Settings,
@@ -9,6 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { CopilotHatIcon } from './FloatingCopilotBubble';
 import {
   expandSmartText,
   getSmartSuggestions,
@@ -190,7 +190,7 @@ export function ChatCopilotPanel({
       {/* Co-pilot Header */}
       <div className="px-4 py-3 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Bot className="w-4 h-4 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
+          <CopilotHatIcon className="w-5 h-5 shrink-0" />
           <h2 className="font-display font-semibold text-[16px] text-[#1C1A17] truncate">
             Kitchen Co-pilot
           </h2>
@@ -231,7 +231,7 @@ export function ChatCopilotPanel({
             type="button"
             onClick={onClose}
             aria-label="Close AI Co-pilot"
-            className="w-8 h-8 rounded-lg text-[#575148] hover:text-[#1C1A17] hover:bg-[#F2ECE1] flex items-center justify-center transition-colors"
+            className="w-10 h-10 rounded-lg text-[#575148] hover:text-[#1C1A17] hover:bg-[#F2ECE1] flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
@@ -301,7 +301,17 @@ export function ChatCopilotPanel({
                       : 'bg-[#FAF7F2] border border-[#E4DDD0] text-[#1C1A17]'
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{msg.content}</p>
+                  <p className="whitespace-pre-wrap">
+                    {msg.content.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+                      part.startsWith('**') && part.endsWith('**') ? (
+                        <strong key={i} className="font-semibold">
+                          {part.slice(2, -2)}
+                        </strong>
+                      ) : (
+                        part
+                      ),
+                    )}
+                  </p>
                 </div>
 
                 {/* Inline Action Badges */}
@@ -473,7 +483,7 @@ export function ChatCopilotPanel({
               setDraft(e.target.value);
             }}
             onKeyDown={handleInputKeyDown}
-            placeholder='Type / for commands, +milk to add, or ask anything…'
+            placeholder='Ask /cook, +milk, or anything…'
             aria-label="Message Kitchen Co-pilot"
             disabled={sending}
             className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"

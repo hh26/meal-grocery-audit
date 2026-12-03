@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   Clock,
@@ -166,6 +166,7 @@ interface PantryPageProps {
   onUpsertItem: (input: UpsertPantryInput) => Promise<void>;
   onUpdateItem: (id: number, patch: PatchPantryInput) => Promise<void>;
   onDeleteItem: (id: number) => Promise<void>;
+  onBulkDelete?: (ids: number[]) => Promise<void>;
   onStockMasalaDabba: () => Promise<number>;
   onRetry: () => void;
   onBulkUpload?: () => void;
@@ -186,6 +187,7 @@ export function PantryPage({
   onUpsertItem,
   onUpdateItem,
   onDeleteItem,
+  onBulkDelete,
   onStockMasalaDabba,
   onRetry,
   onBulkUpload,
@@ -194,6 +196,7 @@ export function PantryPage({
   const [category, setCategory] = useState<PantryCategory>('Sabzi & Herbs');
   const [shopBucket, setShopBucket] = useState<ShopBucket>('Sabzi Mandi');
   const [quantityLabel, setQuantityLabel] = useState('250g');
+  const [brand, setBrand] = useState('');
   const [isPerishable, setIsPerishable] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -207,6 +210,21 @@ export function PantryPage({
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen && !addOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setAddOpen(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen, addOpen]);
 
   const existingNamesSet = useMemo(
     () => new Set(items.map((i) => i.name.trim().toLowerCase())),
@@ -345,9 +363,12 @@ export function PantryPage({
         status: 'plenty',
         quantity_label: quantityLabel.trim() || '250g',
         default_pack: quantityLabel.trim() || '250g',
+        brand: brand.trim(),
         is_perishable: isPerishable,
       });
       setName('');
+      setBrand('');
+      setAddOpen(false);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Could not add pantry item.',
@@ -466,7 +487,7 @@ export function PantryPage({
             type="button"
             onClick={() => setAddOpen((prev) => !prev)}
             aria-expanded={addOpen}
-            className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
             <span>{addOpen ? 'Close' : 'Add Item'}</span>
@@ -478,7 +499,7 @@ export function PantryPage({
               onClick={() => setMenuOpen((prev) => !prev)}
               aria-label="More pantry actions"
               aria-expanded={menuOpen}
-              className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
             >
               <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -490,7 +511,7 @@ export function PantryPage({
                   onClick={() => setMenuOpen(false)}
                   aria-hidden="true"
                 />
-                <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
                   <button
                     type="button"
                     disabled={stockingDabba}
@@ -516,6 +537,20 @@ export function PantryPage({
                       <span>Bulk Upload Items</span>
                     </button>
                   )}
+                  {onBulkDelete && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setSelectMode((prev) => !prev);
+                        setSelectedIds(new Set());
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-[#991B1B] hover:bg-[#FEE2E2]/40 flex items-center gap-2"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>{selectMode ? 'Exit Select Mode' : 'Select & Delete Items'}</span>
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -530,12 +565,39 @@ export function PantryPage({
         </div>
       )}
 
-      {/* On-demand Quick-Add Ingredient Panel */}
+      {/* Add Pantry Item Popup Modal */}
       {addOpen && (
-      <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] p-4 sm:p-5 space-y-4">
+      <div
+        className="fixed inset-0 z-50 bg-[#1C1A17]/40 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pantry-add-modal-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setAddOpen(false);
+        }}
+      >
+        <div className="w-full max-w-[680px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_12px_36px_rgba(28,26,23,0.14)] overflow-hidden my-auto">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
+            <h2
+              id="pantry-add-modal-title"
+              className="font-display font-semibold text-[19px] sm:text-[21px] text-[#1C1A17]"
+            >
+              Add Pantry Item
+            </h2>
+            <button
+              type="button"
+              onClick={() => setAddOpen(false)}
+              aria-label="Close add pantry item"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center shrink-0"
+            >
+              <X className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-6 space-y-4 max-h-[78dvh] overflow-y-auto">
         <form
           onSubmit={handleAddSubmit}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.6fr_1.1fr_1fr_0.8fr_auto_auto] gap-2.5 items-end"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end"
         >
           <div>
             <label
@@ -615,13 +677,48 @@ export function PantryPage({
             >
               Pack / Qty
             </label>
-            <input
+            <SelectField
               id="pantry-add-qty"
-              type="text"
               value={quantityLabel}
-              onChange={(e) => setQuantityLabel(e.target.value)}
-              placeholder="250g"
-              className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+              onChange={(val) => setQuantityLabel(val)}
+              options={[
+                '100g',
+                '200g',
+                '250g',
+                '400g',
+                '500g',
+                '1 kg',
+                '2 kg',
+                '5 kg',
+                '250ml',
+                '500ml',
+                '1L',
+                '1 bunch',
+                '1 pack',
+                '1 pc',
+                '6 pcs',
+                '12 pcs',
+              ].map((q) => ({ value: q, label: q }))}
+              ariaLabel="Pack or Quantity"
+              heightClass="h-10"
+              textSizeClass="text-[13px]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pantry-add-brand"
+              className="block text-[12px] font-medium text-[#575148] mb-1"
+            >
+              Brand (for Shop List)
+            </label>
+            <input
+              id="pantry-add-brand"
+              type="text"
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              placeholder="Optional (e.g. Amul, Aashirvaad)"
+              className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
             />
           </div>
 
@@ -681,7 +778,9 @@ export function PantryPage({
             );
           })}
         </div>
-      </section>
+          </div>
+        </div>
+      </div>
       )}
 
       {/* Single Slim Filter Row */}
@@ -699,7 +798,7 @@ export function PantryPage({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onStatusChange(st.key)}
-                className={`h-8 px-3 rounded-full text-[12px] font-medium border inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-10 sm:h-8 px-3 rounded-full text-[12px] font-medium border inline-flex items-center gap-1.5 transition-colors ${
                   active
                     ? 'bg-[#1C1A17] text-[#FAF7F2] border-[#1C1A17]'
                     : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
@@ -767,108 +866,187 @@ export function PantryPage({
           </div>
         ) : (
           <div className="divide-y divide-[#E4DDD0]">
+            {selectMode && onBulkDelete && (
+              <div className="mb-3 px-4 py-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[13px] text-[#991B1B] font-medium">
+                  <span>{selectedIds.size} selected</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set(filteredItems.map((i) => i.id)))}
+                    className="underline text-[12px] text-[#575148] hover:text-[#1C1A17]"
+                  >
+                    Select all ({filteredItems.length})
+                  </button>
+                  {selectedIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds(new Set())}
+                      className="underline text-[12px] text-[#575148] hover:text-[#1C1A17]"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={selectedIds.size === 0 || bulkDeleting}
+                    onClick={async () => {
+                      if (selectedIds.size === 0) return;
+                      setBulkDeleting(true);
+                      try {
+                        await onBulkDelete(Array.from(selectedIds));
+                        setSelectedIds(new Set());
+                        setSelectMode(false);
+                      } finally {
+                        setBulkDeleting(false);
+                      }
+                    }}
+                    className="h-8 px-3 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-[#FFFFFF] text-[12.5px] font-semibold disabled:opacity-50"
+                  >
+                    {bulkDeleting ? 'Deleting…' : `Delete (${selectedIds.size})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectMode(false);
+                      setSelectedIds(new Set());
+                    }}
+                    className="h-8 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[12.5px] font-medium text-[#575148]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
             {filteredItems.map((item) => {
               const isBusy = busyRowId === item.id;
               const useSoonActive = Boolean(item.use_soon);
               const isEditingQty = editingQtyId === item.id;
+              const isSelected = selectedIds.has(item.id);
 
               return (
                 <div
                   key={item.id}
                   className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-[#FAF7F2]/50 transition-colors"
                 >
-                  {/* Item Identity & Badges */}
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="font-medium text-[15px] text-[#1C1A17]">
-                      {item.name}
-                    </span>
-
-                    <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#F2ECE1] text-[#575148] border border-[#E4DDD0]">
-                      {getShopLabel(item.shop_bucket, shopLabels)}
-                    </span>
-
-                    <span className="text-[12px] text-[#7A7267]">
-                      {getCategoryDisplayLabel(item.category)}
-                    </span>
-
-                    {Boolean(item.is_masala_staple) && (
-                      <span className="px-1.5 py-0.5 rounded text-[11px] bg-[#FAF7F2] text-[#575148] border border-[#E4DDD0]">
-                        Spice Box
-                      </span>
+                  {/* Item Identity & Pills */}
+                  <div className="min-w-0 space-y-1 flex items-start gap-3">
+                    {selectMode && (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => {
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(item.id)) next.delete(item.id);
+                            else next.add(item.id);
+                            return next;
+                          });
+                        }}
+                        aria-label={`Select ${item.name}`}
+                        className="mt-1 w-4 h-4 rounded border-[#D0C6B4] accent-[#B91C1C] shrink-0"
+                      />
                     )}
+                    <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-medium text-[15px] text-[#1C1A17]">
+                        {item.name}
+                      </span>
 
-                    {(() => {
-                      if (!Boolean(item.is_perishable) || item.status === 'out' || useSoonActive) {
-                        return null;
-                      }
-                      const ts = Date.parse(item.updated_at.replace(' ', 'T') + (item.updated_at.includes('Z') ? '' : 'Z'));
-                      if (!Number.isFinite(ts)) return null;
-                      const ageDays = Math.floor((Date.now() - ts) / 86_400_000);
-                      if (ageDays < 3) return null;
-                      return (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleUseSoonToggle(item)}
-                          className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#FEF3C7] text-[#92400E] border border-[#F5D07A] hover:border-[#D97706] transition-colors"
-                        >
-                          {ageDays}d old · Flag Use Soon?
-                        </button>
-                      );
-                    })()}
+                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#F2ECE1] text-[#575148] border border-[#E4DDD0]">
+                        {getShopLabel(item.shop_bucket, shopLabels)}
+                      </span>
+
+                      {Boolean(item.is_masala_staple) && (
+                        <span className="px-1.5 py-0.5 rounded text-[11px] bg-[#FAF7F2] text-[#575148] border border-[#E4DDD0]">
+                          Spice Box
+                        </span>
+                      )}
+
+                      {(() => {
+                        if (!Boolean(item.is_perishable) || item.status === 'out' || useSoonActive) {
+                          return null;
+                        }
+                        const ts = Date.parse(item.updated_at.replace(' ', 'T') + (item.updated_at.includes('Z') ? '' : 'Z'));
+                        if (!Number.isFinite(ts)) return null;
+                        const ageDays = Math.floor((Date.now() - ts) / 86_400_000);
+                        if (ageDays < 3) return null;
+                        return (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleUseSoonToggle(item)}
+                            className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#FEF3C7] text-[#92400E] border border-[#F5D07A] hover:border-[#D97706] transition-colors"
+                          >
+                            {ageDays}d old · Flag Use Soon?
+                          </button>
+                        );
+                      })()}
+                    </div>
+
+                    <div className="text-[12px] text-[#7A7267]">
+                      {getCategoryDisplayLabel(item.category)}
+                    </div>
+                    </div>
                   </div>
 
                   {/* Operational Controls */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {/* Inline Editable Quantity Label */}
-                    {isEditingQty ? (
-                      <input
-                        type="text"
-                        autoFocus
-                        value={editingQtyValue}
-                        onChange={(e) => setEditingQtyValue(e.target.value)}
-                        onBlur={() => commitEditQty(item)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.currentTarget.blur();
-                          } else if (e.key === 'Escape') {
-                            setEditingQtyId(null);
-                          }
-                        }}
-                        aria-label={`Quantity for ${item.name}`}
-                        className="w-24 h-8 px-2 rounded border border-[#4D7C0F] bg-[#FFFFFF] font-mono-data text-[12px] text-[#1C1A17] focus:outline-none"
-                      />
-                    ) : (
+                  <div className="w-full lg:w-auto flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-2 shrink-0">
+                    <div className="flex items-center gap-2">
+                      {/* Inline Editable Quantity Label */}
+                      {isEditingQty ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingQtyValue}
+                          onChange={(e) => setEditingQtyValue(e.target.value)}
+                          onBlur={() => commitEditQty(item)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.currentTarget.blur();
+                            } else if (e.key === 'Escape') {
+                              setEditingQtyId(null);
+                            }
+                          }}
+                          aria-label={`Quantity for ${item.name}`}
+                          className="w-24 h-9 sm:h-8 px-2 rounded border border-[#4D7C0F] bg-[#FFFFFF] font-mono-data text-[12px] text-[#1C1A17] focus:outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startEditQty(item)}
+                          title="Click to edit quantity"
+                          className="min-w-[68px] h-9 sm:h-8 px-2.5 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] font-mono-data text-[12px] text-[#1C1A17] text-left"
+                        >
+                          {item.quantity_label || item.default_pack || 'Set qty'}
+                        </button>
+                      )}
+
+                      {/* Use Soon Toggle */}
                       <button
                         type="button"
-                        onClick={() => startEditQty(item)}
-                        title="Click to edit quantity"
-                        className="min-w-[72px] h-8 px-2.5 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] font-mono-data text-[12px] text-[#1C1A17] text-left"
+                        disabled={isBusy}
+                        onClick={() => handleUseSoonToggle(item)}
+                        aria-pressed={useSoonActive}
+                        title={
+                          Boolean(item.is_perishable)
+                            ? 'Flag perishable to use soon'
+                            : 'Flag to prioritize using soon'
+                        }
+                        className={`h-9 sm:h-8 px-2.5 rounded-md text-[12px] font-medium border inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                          useSoonActive
+                            ? 'bg-[#FFEDD5] text-[#C2410C] border-[#FDBA74]'
+                            : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4]'
+                        }`}
                       >
-                        {item.quantity_label || item.default_pack || 'Set qty'}
+                        <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                        <span>Use Soon</span>
                       </button>
-                    )}
+                    </div>
 
-                    {/* Use Soon Toggle */}
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleUseSoonToggle(item)}
-                      aria-pressed={useSoonActive}
-                      title={
-                        Boolean(item.is_perishable)
-                          ? 'Flag perishable to use soon'
-                          : 'Flag to prioritize using soon'
-                      }
-                      className={`h-8 px-2.5 rounded-md text-[12px] font-medium border inline-flex items-center gap-1 transition-colors ${
-                        useSoonActive
-                          ? 'bg-[#FFEDD5] text-[#C2410C] border-[#FDBA74]'
-                          : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4]'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      <span>Use Soon</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
 
                     {/* Segmented Plenty / Low / Out Buttons */}
                     <div
@@ -920,10 +1098,11 @@ export function PantryPage({
                       disabled={isBusy}
                       onClick={() => handleDelete(item)}
                       aria-label={`Delete ${item.name}`}
-                      className="w-8 h-8 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-40"
+                      className="w-9 h-9 sm:w-8 sm:h-8 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-40"
                     >
                       <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                     </button>
+                    </div>
                   </div>
                 </div>
               );

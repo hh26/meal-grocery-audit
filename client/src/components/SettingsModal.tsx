@@ -88,12 +88,12 @@ export function SettingsModal({
       aria-labelledby="settings-modal-title"
     >
       <div className="w-full max-w-[640px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_8px_24px_rgba(28,26,23,0.08)] overflow-hidden my-auto">
-        <div className="px-6 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Settings className="w-5 h-5 text-[#4D7C0F]" strokeWidth={1.75} />
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Settings className="w-5 h-5 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
             <h2
               id="settings-modal-title"
-              className="font-display font-semibold text-[21px] text-[#1C1A17]"
+              className="font-display font-semibold text-[19px] sm:text-[21px] text-[#1C1A17] truncate"
             >
               Kitchen Settings
             </h2>
@@ -103,7 +103,7 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="w-9 h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
@@ -149,7 +149,7 @@ export function SettingsModal({
                 }
                 aria-label="Gemini API key"
                 autoComplete="off"
-                className="flex-1 h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                className="w-full sm:flex-1 h-11 sm:h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
               />
               <button
                 type="submit"

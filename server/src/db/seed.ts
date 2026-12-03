@@ -1,90 +1,166 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { SqliteDbClient, type DbClient } from './dbClient.js';
 import { MASALA_DABBA_STAPLES, SEED_PANTRY_ITEMS, SEED_RECIPES } from './seedData.js';
+import { DAYS_OF_WEEK, MEAL_TYPES, normalizeName } from '../types.js';
 
 export { MASALA_DABBA_STAPLES };
 
+export const SEED_HOUSEHOLD_CATALOG = [
+  { name: 'Shampoo', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Detergent Liquid', brand: '', default_pack: '1L', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Dishwash Liquid', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Bath Soap', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Toothpaste', brand: '', default_pack: '250g', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Garbage Bags', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Floor Cleaner', brand: '', default_pack: '1L', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Handwash', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Toilet Paper', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Scrubber', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Fabric Conditioner', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Glass Cleaner', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Kitchen Towel', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Mosquito Refill', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Stain Remover', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Washing Powder', brand: '', default_pack: '1 kg', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Toilet Cleaner (Harpic)', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Steel Scrubber', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Microfiber Cloth', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Dishwashing Gel', brand: '', default_pack: '500ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Body Lotion', brand: '', default_pack: '250ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Face Wash', brand: '', default_pack: '100g', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Hair Oil', brand: '', default_pack: '250ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Sanitary Pads', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Aluminium Foil', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Cling Wrap', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Tissue Box', brand: '', default_pack: '1 pack', estimated_inr: 0, shop_bucket: 'Supermarket' },
+  { name: 'Room Freshener', brand: '', default_pack: '250ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
+] as const;
+
 /**
- * Seeds default kitchen_profile, 84 Indian pantry_items, and 36 Pan-Indian recipes.
- * Idempotent: skips populating pantry_items or recipes if rows already exist.
+ * Seeds a household with the default kitchen_profile, 84 Indian pantry staples,
+ * 40+ Pan-Indian main & side recipes, 28 household catalog items, and 21 meal slots.
+ * Idempotent per household_id; works identically on SQLite and Postgres.
  */
-export function seedDatabase(db: DatabaseSync): void {
-  db.exec('BEGIN');
-  try {
-    db.prepare('INSERT OR IGNORE INTO kitchen_profile (id) VALUES (1)').run();
+export async function seedHouseholdData(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const existingProfile = await tx.queryOne<{ household_id: string }>(
+      'SELECT household_id FROM kitchen_profile WHERE household_id = ?',
+      [householdId],
+    );
+    if (!existingProfile) {
+      await tx.run(
+        'INSERT INTO kitchen_profile (household_id) VALUES (?) ON CONFLICT (household_id) DO NOTHING',
+        [householdId],
+      );
+    }
 
-    const pantryCountRow = db
-      .prepare('SELECT COUNT(*) AS cnt FROM pantry_items')
-      .get() as { cnt: number };
+    const pantryCountRow = await tx.queryOne<{ cnt: number | string }>(
+      'SELECT COUNT(*) AS cnt FROM pantry_items WHERE household_id = ?',
+      [householdId],
+    );
+    const pantryCount = Number(pantryCountRow?.cnt ?? 0);
 
-    if (pantryCountRow.cnt === 0) {
-      const insertPantry = db.prepare(`
-        INSERT INTO pantry_items (
-          name, normalized_name, category, shop_bucket, status,
-          quantity_label, is_perishable, use_soon, is_masala_staple,
-          estimated_inr, default_pack
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-
+    if (pantryCount === 0) {
       for (const item of SEED_PANTRY_ITEMS) {
-        insertPantry.run(
-          item.name,
-          item.normalized_name,
-          item.category,
-          item.shop_bucket,
-          item.status,
-          item.quantity_label,
-          item.is_perishable,
-          item.use_soon,
-          item.is_masala_staple,
-          item.estimated_inr,
-          item.default_pack
+        await tx.run(
+          `INSERT INTO pantry_items (
+            household_id, name, normalized_name, category, shop_bucket, status,
+            quantity_label, is_perishable, use_soon, is_masala_staple,
+            estimated_inr, default_pack
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (household_id, name) DO NOTHING`,
+          [
+            householdId,
+            item.name,
+            item.normalized_name,
+            item.category,
+            item.shop_bucket,
+            item.status,
+            item.quantity_label,
+            item.is_perishable,
+            item.use_soon,
+            item.is_masala_staple,
+            item.estimated_inr,
+            item.default_pack,
+          ],
         );
       }
-    } else {
-      // Sync display names of seeded pantry items to English/Tamil labels without touching stock/status
-      const updatePantryName = db.prepare(
-        'UPDATE pantry_items SET name = ? WHERE normalized_name = ? AND name != ?'
-      );
-      for (const item of SEED_PANTRY_ITEMS) {
-        updatePantryName.run(item.name, item.normalized_name, item.name);
+    }
+
+    const recipeCountRow = await tx.queryOne<{ cnt: number | string }>(
+      'SELECT COUNT(*) AS cnt FROM recipes WHERE household_id = ?',
+      [householdId],
+    );
+    if (Number(recipeCountRow?.cnt ?? 0) === 0) {
+      for (const recipe of SEED_RECIPES) {
+        const ingJson = JSON.stringify(recipe.ingredients);
+        const dishRole = recipe.dish_role ?? 'main';
+        await tx.run(
+          `INSERT INTO recipes (
+            household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
+            prep_minutes, cook_minutes, servings, protein_grams, calories, dish_role,
+            ingredients_json, steps_json, prep_tasks_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (household_id, slug) DO NOTHING`,
+          [
+            householdId,
+            recipe.slug,
+            recipe.title,
+            recipe.cuisine,
+            JSON.stringify(recipe.meal_types),
+            JSON.stringify(recipe.dietary_tags),
+            JSON.stringify(recipe.appliances_needed),
+            recipe.prep_minutes,
+            recipe.cook_minutes,
+            recipe.servings,
+            recipe.protein_grams,
+            recipe.calories,
+            dishRole,
+            ingJson,
+            JSON.stringify(recipe.steps),
+            JSON.stringify(recipe.prep_tasks),
+          ],
+        );
       }
     }
 
-    const insertRecipe = db.prepare(`
-      INSERT OR IGNORE INTO recipes (
-        slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
-        prep_minutes, cook_minutes, servings, protein_grams, calories,
-        ingredients_json, steps_json, prep_tasks_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const updateRecipeIngredients = db.prepare(
-      'UPDATE recipes SET ingredients_json = ? WHERE slug = ?'
-    );
-
-    for (const recipe of SEED_RECIPES) {
-      const ingJson = JSON.stringify(recipe.ingredients);
-      insertRecipe.run(
-        recipe.slug,
-        recipe.title,
-        recipe.cuisine,
-        JSON.stringify(recipe.meal_types),
-        JSON.stringify(recipe.dietary_tags),
-        JSON.stringify(recipe.appliances_needed),
-        recipe.prep_minutes,
-        recipe.cook_minutes,
-        recipe.servings,
-        recipe.protein_grams,
-        recipe.calories,
-        ingJson,
-        JSON.stringify(recipe.steps),
-        JSON.stringify(recipe.prep_tasks)
+    for (const h of SEED_HOUSEHOLD_CATALOG) {
+      await tx.run(
+        `INSERT INTO household_catalog (
+          household_id, name, normalized_name, brand, default_pack, estimated_inr, shop_bucket
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (household_id, normalized_name) DO NOTHING`,
+        [
+          householdId,
+          h.name,
+          normalizeName(h.name) || h.name.toLowerCase(),
+          h.brand,
+          h.default_pack,
+          h.estimated_inr,
+          h.shop_bucket,
+        ],
       );
-      updateRecipeIngredients.run(ingJson, recipe.slug);
     }
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+    for (const day of DAYS_OF_WEEK) {
+      for (const mealType of MEAL_TYPES) {
+        await tx.run(
+          `INSERT INTO meal_plan_slots (household_id, day_of_week, meal_type)
+           VALUES (?, ?, ?)
+           ON CONFLICT (household_id, day_of_week, meal_type) DO NOTHING`,
+          [householdId, day, mealType],
+        );
+      }
+    }
+  });
+}
+
+/**
+ * Synchronous-signature wrapper for existing SQLite tests/startup.
+ */
+export async function seedDatabase(db: DatabaseSync): Promise<void> {
+  await seedHouseholdData(new SqliteDbClient(db), 'default-household');
 }

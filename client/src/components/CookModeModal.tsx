@@ -329,17 +329,26 @@ export function CookModeModal({
       aria-labelledby="cook-mode-title"
     >
       {/* Top Distraction-Free Header */}
-      <header className="px-4 sm:px-6 lg:px-8 py-3 bg-[#FFFFFF] border-b border-[#E4DDD0] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="min-w-0">
+      <header className="px-4 sm:px-6 lg:px-8 py-3 bg-[#FFFFFF] border-b border-[#E4DDD0] flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto sm:flex-1">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back from Cook Mode"
+            className="sm:hidden h-10 px-3 rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+            <span>Back</span>
+          </button>
           <h2
             id="cook-mode-title"
-            className="font-display font-semibold text-[20px] sm:text-[22px] text-[#1C1A17] truncate"
+            className="font-display font-semibold text-[18px] sm:text-[22px] text-[#1C1A17] truncate min-w-0"
           >
             {recipe.title}
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* Servings Scaler */}
           <div className="inline-flex items-center rounded-lg border border-[#E4DDD0] bg-[#FAF7F2]">
             <button
@@ -407,7 +416,7 @@ export function CookModeModal({
             type="button"
             onClick={onClose}
             aria-label="Close Cook Mode"
-            className="h-9 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5"
+            className="hidden sm:inline-flex h-9 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[#1C1A17] text-[13px] font-medium items-center gap-1.5"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
             <span>Close</span>

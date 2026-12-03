@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Check,
   Clock,
   Copy,
   Flame,
   Minus,
+  MoreHorizontal,
   Pause,
   Pencil,
   Play,
@@ -66,11 +68,13 @@ export function RecipePreviewDrawer({
   const [duplicating, setDuplicating] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
 
   useEffect(() => {
     if (recipe) {
       setServings(recipe.servings || 2);
       setConfirmDelete(false);
+      setActionsMenuOpen(false);
       const initialTimers: Record<
         number,
         { remaining: number; running: boolean }
@@ -191,7 +195,18 @@ export function RecipePreviewDrawer({
       {/* Drawer Panel */}
       <div className="relative z-10 w-full max-w-[560px] h-full bg-[#FFFFFF] border-l border-[#E4DDD0] shadow-[-8px_0_28px_rgba(28,26,23,0.08)] flex flex-col animate-drawer-in">
         {/* Drawer Header */}
-        <div className="px-6 py-4 border-b border-[#E4DDD0] bg-[#FAF7F2] flex items-start justify-between gap-4">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E4DDD0] bg-[#FAF7F2] flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-4">
+          <div className="flex sm:hidden items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Back from recipe preview"
+              className="h-10 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+              <span>Back</span>
+            </button>
+          </div>
           <div className="min-w-0">
             <h2
               id="drawer-recipe-title"
@@ -218,7 +233,7 @@ export function RecipePreviewDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close recipe preview"
-            className="w-9 h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] flex items-center justify-center text-[#575148] hover:text-[#1C1A17] shrink-0"
+            className="hidden sm:flex w-9 h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] items-center justify-center text-[#575148] hover:text-[#1C1A17] shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
@@ -238,65 +253,102 @@ export function RecipePreviewDrawer({
                   <span>Start Cook Mode</span>
                 </button>
               )}
-              {onEditRecipe && (
-                <button
-                  type="button"
-                  onClick={() => onEditRecipe(recipe)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
-                >
-                  <Pencil className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-                  <span>Edit</span>
-                </button>
-              )}
-              {onDuplicateRecipe && (
-                <button
-                  type="button"
-                  disabled={duplicating}
-                  onClick={async () => {
-                    setDuplicating(true);
-                    try {
-                      await onDuplicateRecipe(recipe);
-                    } finally {
-                      setDuplicating(false);
-                    }
-                  }}
-                  title="Duplicate recipe to customize"
-                  className="min-h-[44px] px-3.5 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 disabled:opacity-60"
-                >
-                  <Copy className="w-4 h-4 text-[#575148]" strokeWidth={1.75} />
-                  <span>{duplicating ? 'Copying…' : 'Duplicate'}</span>
-                </button>
-              )}
-              {onDeleteRecipe && (
-                confirmDelete ? (
+              {(onEditRecipe || onDuplicateRecipe || onDeleteRecipe) && (
+                <div className="relative">
                   <button
                     type="button"
-                    disabled={deleting}
-                    onClick={async () => {
-                      setDeleting(true);
-                      try {
-                        await onDeleteRecipe(recipe.id);
-                      } finally {
-                        setDeleting(false);
-                        setConfirmDelete(false);
-                      }
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      setActionsMenuOpen((prev) => !prev);
                     }}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-[#B91C1C] hover:bg-[#991B1B] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 disabled:opacity-60"
+                    aria-label="More recipe actions"
+                    aria-expanded={actionsMenuOpen}
+                    className="w-11 min-h-[44px] rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] inline-flex items-center justify-center transition-colors shrink-0"
                   >
-                    <Trash2 className="w-4 h-4" strokeWidth={1.75} />
-                    <span>{deleting ? 'Deleting…' : 'Confirm Delete'}</span>
+                    <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(true)}
-                    title="Delete recipe"
-                    aria-label="Delete recipe"
-                    className="w-11 min-h-[44px] rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" strokeWidth={1.75} />
-                  </button>
-                )
+
+                  {actionsMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => {
+                          setActionsMenuOpen(false);
+                          setConfirmDelete(false);
+                        }}
+                        aria-hidden="true"
+                      />
+                      <div className="absolute right-0 top-full mt-1.5 w-48 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-30 text-[13px]">
+                        {onEditRecipe && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionsMenuOpen(false);
+                              onEditRecipe(recipe);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+                            <span>Edit Recipe</span>
+                          </button>
+                        )}
+                        {onDuplicateRecipe && (
+                          <button
+                            type="button"
+                            disabled={duplicating}
+                            onClick={async () => {
+                              setDuplicating(true);
+                              try {
+                                await onDuplicateRecipe(recipe);
+                                setActionsMenuOpen(false);
+                              } finally {
+                                setDuplicating(false);
+                              }
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2 disabled:opacity-60"
+                          >
+                            <Copy className="w-3.5 h-3.5 text-[#575148]" strokeWidth={1.75} />
+                            <span>{duplicating ? 'Copying…' : 'Duplicate Recipe'}</span>
+                          </button>
+                        )}
+                        {onDeleteRecipe && (
+                          <>
+                            <div className="my-1 border-t border-[#E4DDD0]" />
+                            {confirmDelete ? (
+                              <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={async () => {
+                                  setDeleting(true);
+                                  try {
+                                    await onDeleteRecipe(recipe.id);
+                                    setActionsMenuOpen(false);
+                                  } finally {
+                                    setDeleting(false);
+                                    setConfirmDelete(false);
+                                  }
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-[#FAF7F2] bg-[#B91C1C] hover:bg-[#991B1B] font-medium flex items-center gap-2 disabled:opacity-60"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                <span>{deleting ? 'Deleting…' : 'Confirm Delete'}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelete(true)}
+                                className="w-full px-3.5 py-2 text-left text-[#B91C1C] hover:bg-[#FEE2E2]/60 flex items-center gap-2"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                <span>Delete Recipe</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           )}

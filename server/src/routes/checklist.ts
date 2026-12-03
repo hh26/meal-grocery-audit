@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { CHECKLIST_ITEM_TYPES, CHECKLIST_SOURCES, SHOP_BUCKETS } from '../types.js';
+import type { DbClient } from '../db/dbClient.js';
+import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   addChecklistItem,
   completePurchaseAndRestock,
@@ -9,11 +9,15 @@ import {
   generateWhatsAppText,
   getChecklist,
   syncChecklistFromPlanAndPantry,
+  toggleAllChecklistItems,
   updateChecklistItem,
 } from '../services/shopSyncService.js';
+import { CHECKLIST_ITEM_TYPES, CHECKLIST_SOURCES, SHOP_BUCKETS } from '../types.js';
+import { asyncRoute } from '../utils/asyncRoute.js';
 
 const createChecklistSchema = z.object({
   ingredient_name: z.string().trim().min(1, 'Ingredient name is required').max(120),
+  brand: z.string().trim().max(80).optional(),
   item_type: z.enum(CHECKLIST_ITEM_TYPES).optional(),
   shop_bucket: z.enum(SHOP_BUCKETS).optional(),
   pack_label: z.string().trim().min(1).max(60).optional(),
@@ -24,6 +28,7 @@ const createChecklistSchema = z.object({
 const patchChecklistSchema = z
   .object({
     is_checked: z.boolean().optional(),
+    brand: z.string().trim().max(80).optional(),
     item_type: z.enum(CHECKLIST_ITEM_TYPES).optional(),
     pack_label: z.string().trim().min(1).max(60).optional(),
     shop_bucket: z.enum(SHOP_BUCKETS).optional(),
@@ -33,79 +38,126 @@ const patchChecklistSchema = z
     message: 'At least one field must be provided for update',
   });
 
-export function createChecklistRouter(db: DatabaseSync): Router {
+const toggleAllSchema = z.object({
+  is_checked: z.boolean(),
+  shop_bucket: z.enum(SHOP_BUCKETS).optional(),
+  item_type: z.enum(CHECKLIST_ITEM_TYPES).optional(),
+});
+
+export function createChecklistRouter(db: DbClient): Router {
   const router = Router();
 
-  router.get('/', (req, res) => {
-    const bucket = typeof req.query.bucket === 'string' ? req.query.bucket : undefined;
-    const result = getChecklist(db, bucket);
-    res.json(result);
-  });
+  router.get(
+    '/',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const bucket = typeof req.query.bucket === 'string' ? req.query.bucket : undefined;
+      const result = await getChecklist(db, householdId, bucket);
+      res.json(result);
+    })
+  );
 
-  // Register static paths before /:id
-  router.post('/sync', (_req, res) => {
-    const result = syncChecklistFromPlanAndPantry(db);
-    res.json(result);
-  });
+  router.post(
+    '/sync',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const result = await syncChecklistFromPlanAndPantry(db, householdId);
+      res.json(result);
+    })
+  );
 
-  router.post('/complete-purchase', (_req, res) => {
-    const result = completePurchaseAndRestock(db);
-    res.json(result);
-  });
+  router.post(
+    '/complete-purchase',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const result = await completePurchaseAndRestock(db, householdId);
+      res.json(result);
+    })
+  );
 
-  router.get('/whatsapp-text', (_req, res) => {
-    const text = generateWhatsAppText(db);
-    res.json({ text });
-  });
+  router.post(
+    '/toggle-all',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = toggleAllSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid toggle-all payload', details: parsed.error.flatten() });
+        return;
+      }
+      const result = await toggleAllChecklistItems(db, householdId, parsed.data);
+      res.json(result);
+    })
+  );
 
-  router.post('/', (req, res) => {
-    const parsed = createChecklistSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid checklist item payload', details: parsed.error.flatten() });
-      return;
-    }
+  router.get(
+    '/whatsapp-text',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const text = await generateWhatsAppText(db, householdId);
+      res.json({ text });
+    })
+  );
 
-    const { item, created } = addChecklistItem(db, parsed.data);
-    res.status(created ? 201 : 200).json({ item });
-  });
+  router.post(
+    '/',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = createChecklistSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid checklist item payload', details: parsed.error.flatten() });
+        return;
+      }
 
-  router.patch('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Invalid checklist item ID' });
-      return;
-    }
+      const { item, created } = await addChecklistItem(db, householdId, parsed.data);
+      res.status(created ? 201 : 200).json({ item });
+    })
+  );
 
-    const parsed = patchChecklistSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid update payload', details: parsed.error.flatten() });
-      return;
-    }
+  router.patch(
+    '/:id',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid checklist item ID' });
+        return;
+      }
 
-    const item = updateChecklistItem(db, id, parsed.data);
-    if (!item) {
-      res.status(404).json({ error: 'Checklist item not found' });
-      return;
-    }
+      const parsed = patchChecklistSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid update payload', details: parsed.error.flatten() });
+        return;
+      }
 
-    res.json({ item });
-  });
+      const item = await updateChecklistItem(db, householdId, id, parsed.data);
+      if (!item) {
+        res.status(404).json({ error: 'Checklist item not found' });
+        return;
+      }
 
-  router.delete('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Invalid checklist item ID' });
-      return;
-    }
+      res.json({ item });
+    })
+  );
 
-    const deleted = deleteChecklistItem(db, id);
-    if (!deleted) {
-      res.status(404).json({ error: 'Checklist item not found' });
-      return;
-    }
+  router.delete(
+    '/:id',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid checklist item ID' });
+        return;
+      }
 
-    res.json({ deleted: true, id });
-  });
+      const deleted = await deleteChecklistItem(db, householdId, id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Checklist item not found' });
+        return;
+      }
+
+      res.json({ deleted: true, id });
+    })
+  );
 
   return router;
 }

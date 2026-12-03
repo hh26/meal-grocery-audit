@@ -672,11 +672,11 @@ export function BulkUploadModal({
       <div className="w-full max-w-[780px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_12px_32px_rgba(28,26,23,0.12)] overflow-hidden my-auto">
         {/* Header */}
         <div className="px-6 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <FileSpreadsheet className="w-5 h-5 text-[#4D7C0F]" strokeWidth={1.75} />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FileSpreadsheet className="w-5 h-5 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
             <h2
               id="bulk-upload-title"
-              className="font-display font-semibold text-[21px] text-[#1C1A17]"
+              className="font-display font-semibold text-[19px] sm:text-[21px] text-[#1C1A17] truncate"
             >
               Bulk Upload
             </h2>
@@ -685,7 +685,7 @@ export function BulkUploadModal({
             type="button"
             onClick={onClose}
             aria-label="Close bulk upload"
-            className="w-9 h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>

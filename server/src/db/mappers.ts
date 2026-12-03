@@ -1,5 +1,6 @@
-import type {
-  ChatAction,
+import {
+  deriveSearchName,
+  type ChatAction,
   ChatMessage,
   ChecklistItem,
   ChecklistSource,
@@ -20,6 +21,8 @@ export interface PantryItemRow {
   id: number;
   name: string;
   normalized_name: string;
+  search_name?: string;
+  brand?: string;
   category: PantryCategory;
   shop_bucket: ShopBucket;
   status: PantryStatus;
@@ -45,6 +48,8 @@ export interface RecipeRow {
   servings: number;
   protein_grams: number;
   calories: number;
+  dish_role?: 'main' | 'side';
+  is_favorite?: number;
   ingredients_json: string;
   steps_json: string;
   prep_tasks_json: string;
@@ -68,6 +73,8 @@ export function mapPantryRow(row: PantryItemRow): PantryItem {
     id: row.id,
     name: row.name,
     normalized_name: row.normalized_name,
+    search_name: row.search_name?.trim() || deriveSearchName(row.name),
+    brand: row.brand ?? '',
     category: row.category,
     shop_bucket: row.shop_bucket,
     status: row.status,
@@ -95,6 +102,8 @@ export function mapRecipeRow(row: RecipeRow): Recipe {
     servings: row.servings,
     protein_grams: row.protein_grams,
     calories: row.calories,
+    dish_role: row.dish_role === 'side' ? 'side' : 'main',
+    is_favorite: Boolean(row.is_favorite),
     ingredients: JSON.parse(row.ingredients_json) as RecipeIngredient[],
     steps: JSON.parse(row.steps_json) as RecipeStep[],
     prep_tasks: JSON.parse(row.prep_tasks_json) as RecipePrepTask[],
@@ -120,6 +129,8 @@ export interface ChecklistItemRow {
   id: number;
   ingredient_name: string;
   normalized_name: string;
+  search_name?: string;
+  brand?: string;
   item_type?: 'grocery' | 'household';
   shop_bucket: ShopBucket;
   pack_label: string;
@@ -134,6 +145,8 @@ export function mapChecklistRow(row: ChecklistItemRow): ChecklistItem {
     id: row.id,
     ingredient_name: row.ingredient_name,
     normalized_name: row.normalized_name,
+    search_name: row.search_name?.trim() || deriveSearchName(row.ingredient_name),
+    brand: row.brand ?? '',
     item_type: row.item_type === 'household' ? 'household' : 'grocery',
     shop_bucket: row.shop_bucket,
     pack_label: row.pack_label,

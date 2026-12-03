@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import {
   mapChecklistRow,
   mapPantryRow,
@@ -9,12 +9,14 @@ import {
 } from '../db/mappers.js';
 import {
   SHOP_BUCKETS,
+  deriveSearchName,
   normalizeName,
   type ChecklistItem,
   type ChecklistItemType,
   type ChecklistResponse,
   type ChecklistSource,
   type ChecklistTotals,
+  type HouseholdCatalogItem,
   type PantryCategory,
   type ShopBucket,
 } from '../types.js';
@@ -23,6 +25,7 @@ import { getShopLabels } from './settingsService.js';
 
 export interface AddChecklistItemInput {
   ingredient_name: string;
+  brand?: string;
   item_type?: ChecklistItemType;
   shop_bucket?: ShopBucket;
   pack_label?: string;
@@ -32,6 +35,7 @@ export interface AddChecklistItemInput {
 
 export interface UpdateChecklistItemInput {
   is_checked?: boolean;
+  brand?: string;
   item_type?: ChecklistItemType;
   pack_label?: string;
   shop_bucket?: ShopBucket;
@@ -125,16 +129,17 @@ function computeTotals(allItems: ChecklistItem[]): ChecklistTotals {
   };
 }
 
-export function getChecklist(
-  db: DatabaseSync,
+export async function getChecklist(
+  db: DbClient,
+  householdId: string,
   bucket?: string
-): ChecklistResponse {
-  const allRows = db
-    .prepare(`
-      SELECT * FROM shopping_checklist
-      ORDER BY is_checked ASC, shop_bucket ASC, ingredient_name ASC
-    `)
-    .all() as unknown as ChecklistItemRow[];
+): Promise<ChecklistResponse> {
+  const allRows = await db.queryAll<ChecklistItemRow>(
+    `SELECT * FROM shopping_checklist
+     WHERE household_id = ?
+     ORDER BY is_checked ASC, shop_bucket ASC, ingredient_name ASC`,
+    [householdId]
+  );
 
   const allItems = allRows.map(mapChecklistRow);
   const totals = computeTotals(allItems);
@@ -146,54 +151,62 @@ export function getChecklist(
         )
       : allItems;
 
-  return { items, totals };
+  const householdCatalog = await db.queryAll<HouseholdCatalogItem>(
+    'SELECT * FROM household_catalog WHERE household_id = ? ORDER BY name ASC',
+    [householdId]
+  );
+
+  return { items, totals, householdCatalog };
 }
 
-export function addChecklistItem(
-  db: DatabaseSync,
+export async function addChecklistItem(
+  db: DbClient,
+  householdId: string,
   input: AddChecklistItemInput
-): { item: ChecklistItem; created: boolean } {
+): Promise<{ item: ChecklistItem; created: boolean }> {
   const norm = normalizeName(input.ingredient_name) || input.ingredient_name.toLowerCase().trim();
-  const existing = db
-    .prepare(
-      'SELECT * FROM shopping_checklist WHERE normalized_name = ? OR LOWER(ingredient_name) = LOWER(?)'
-    )
-    .get(norm, input.ingredient_name) as unknown as ChecklistItemRow | undefined;
+  const existing = await db.queryOne<ChecklistItemRow>(
+    'SELECT * FROM shopping_checklist WHERE household_id = ? AND (normalized_name = ? OR LOWER(ingredient_name) = LOWER(?))',
+    [householdId, norm, input.ingredient_name]
+  );
 
   const resolvedType: ChecklistItemType =
     input.item_type ?? inferChecklistItemType(input.ingredient_name);
 
   if (existing) {
-    db.prepare(`
-      UPDATE shopping_checklist
-      SET item_type = ?,
-          shop_bucket = ?,
-          pack_label = ?,
-          estimated_inr = ?,
-          source = ?,
-          is_checked = 0
-      WHERE id = ?
-    `).run(
-      input.item_type ?? existing.item_type ?? resolvedType,
-      input.shop_bucket ?? existing.shop_bucket,
-      input.pack_label ?? existing.pack_label,
-      input.estimated_inr ?? existing.estimated_inr,
-      input.source ?? existing.source,
-      existing.id
+    await db.run(
+      `UPDATE shopping_checklist
+       SET item_type = ?,
+           shop_bucket = ?,
+           pack_label = ?,
+           estimated_inr = ?,
+           source = ?,
+           is_checked = 0
+       WHERE id = ? AND household_id = ?`,
+      [
+        input.item_type ?? existing.item_type ?? resolvedType,
+        input.shop_bucket ?? existing.shop_bucket,
+        input.pack_label ?? existing.pack_label,
+        input.estimated_inr ?? existing.estimated_inr,
+        input.source ?? existing.source,
+        existing.id,
+        householdId,
+      ]
     );
 
-    const updated = db
-      .prepare('SELECT * FROM shopping_checklist WHERE id = ?')
-      .get(existing.id) as unknown as ChecklistItemRow;
-    return { item: mapChecklistRow(updated), created: false };
+    const updated = await db.queryOne<ChecklistItemRow>(
+      'SELECT * FROM shopping_checklist WHERE id = ? AND household_id = ?',
+      [existing.id, householdId]
+    );
+    return { item: mapChecklistRow(updated!), created: false };
   }
 
-  // Infer defaults from pantry if known (only for grocery items)
   const pantryMatch =
     resolvedType === 'grocery'
-      ? (db
-          .prepare('SELECT * FROM pantry_items WHERE normalized_name = ? OR LOWER(name) = LOWER(?)')
-          .get(norm, input.ingredient_name) as unknown as PantryItemRow | undefined)
+      ? await db.queryOne<PantryItemRow>(
+          'SELECT * FROM pantry_items WHERE household_id = ? AND (normalized_name = ? OR LOWER(name) = LOWER(?))',
+          [householdId, norm, input.ingredient_name]
+        )
       : undefined;
 
   const shopBucket: ShopBucket =
@@ -201,101 +214,186 @@ export function addChecklistItem(
     pantryMatch?.shop_bucket ??
     (resolvedType === 'household' ? 'Supermarket' : 'Kirana');
   const packLabel = input.pack_label ?? pantryMatch?.default_pack ?? '1 pack';
-  const estimatedInr = input.estimated_inr ?? pantryMatch?.estimated_inr ?? (resolvedType === 'household' ? 120 : 40);
+  const estimatedInr =
+    input.estimated_inr ??
+    pantryMatch?.estimated_inr ??
+    (resolvedType === 'household' ? 120 : 40);
   const source: ChecklistSource = input.source ?? 'manual';
+  const brand = (input.brand ?? pantryMatch?.brand ?? '').trim();
 
-  const info = db
-    .prepare(`
-      INSERT INTO shopping_checklist (
-        ingredient_name, normalized_name, item_type, shop_bucket, pack_label, estimated_inr, source, is_checked
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-    `)
-    .run(input.ingredient_name.trim(), norm, resolvedType, shopBucket, packLabel, estimatedInr, source);
-
-  const created = db
-    .prepare('SELECT * FROM shopping_checklist WHERE id = ?')
-    .get(Number(info.lastInsertRowid)) as unknown as ChecklistItemRow;
-
-  return { item: mapChecklistRow(created), created: true };
-}
-
-export function updateChecklistItem(
-  db: DatabaseSync,
-  id: number,
-  patch: UpdateChecklistItemInput
-): ChecklistItem | null {
-  const existing = db
-    .prepare('SELECT * FROM shopping_checklist WHERE id = ?')
-    .get(id) as unknown as ChecklistItemRow | undefined;
-  if (!existing) return null;
-
-  db.prepare(`
-    UPDATE shopping_checklist
-    SET is_checked = ?,
-        item_type = ?,
-        pack_label = ?,
-        shop_bucket = ?,
-        estimated_inr = ?
-    WHERE id = ?
-  `).run(
-    patch.is_checked !== undefined ? Number(patch.is_checked) : existing.is_checked,
-    patch.item_type ?? existing.item_type ?? 'grocery',
-    patch.pack_label ?? existing.pack_label,
-    patch.shop_bucket ?? existing.shop_bucket,
-    patch.estimated_inr ?? existing.estimated_inr,
-    id
+  const searchName = deriveSearchName(input.ingredient_name.trim());
+  const inserted = await db.queryOne<{ id: number }>(
+    `INSERT INTO shopping_checklist (
+       household_id, ingredient_name, normalized_name, search_name, brand, item_type, shop_bucket, pack_label, estimated_inr, source, is_checked
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+     RETURNING id`,
+    [
+      householdId,
+      input.ingredient_name.trim(),
+      norm,
+      searchName,
+      brand,
+      resolvedType,
+      shopBucket,
+      packLabel,
+      estimatedInr,
+      source,
+    ]
   );
 
-  const updated = db
-    .prepare('SELECT * FROM shopping_checklist WHERE id = ?')
-    .get(id) as unknown as ChecklistItemRow;
-  return mapChecklistRow(updated);
+  if (resolvedType === 'household') {
+    await db.run(
+      `INSERT INTO household_catalog (household_id, name, normalized_name, brand, default_pack, estimated_inr, shop_bucket)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(household_id, normalized_name) DO UPDATE SET
+         name = excluded.name,
+         brand = CASE WHEN excluded.brand != '' THEN excluded.brand ELSE household_catalog.brand END,
+         default_pack = excluded.default_pack,
+         estimated_inr = excluded.estimated_inr,
+         shop_bucket = excluded.shop_bucket`,
+      [householdId, input.ingredient_name.trim(), norm, brand, packLabel, estimatedInr, shopBucket]
+    );
+  }
+
+  const created = await db.queryOne<ChecklistItemRow>(
+    'SELECT * FROM shopping_checklist WHERE id = ? AND household_id = ?',
+    [inserted!.id, householdId]
+  );
+
+  return { item: mapChecklistRow(created!), created: true };
 }
 
-export function deleteChecklistItem(db: DatabaseSync, id: number): boolean {
-  const existing = db
-    .prepare('SELECT id FROM shopping_checklist WHERE id = ?')
-    .get(id) as { id: number } | undefined;
+export async function updateChecklistItem(
+  db: DbClient,
+  householdId: string,
+  id: number,
+  patch: UpdateChecklistItemInput
+): Promise<ChecklistItem | null> {
+  const existing = await db.queryOne<ChecklistItemRow>(
+    'SELECT * FROM shopping_checklist WHERE id = ? AND household_id = ?',
+    [id, householdId]
+  );
+  if (!existing) return null;
+
+  await db.run(
+    `UPDATE shopping_checklist
+     SET is_checked = ?,
+         brand = ?,
+         item_type = ?,
+         pack_label = ?,
+         shop_bucket = ?,
+         estimated_inr = ?
+     WHERE id = ? AND household_id = ?`,
+    [
+      patch.is_checked !== undefined ? Number(patch.is_checked) : existing.is_checked,
+      patch.brand !== undefined ? patch.brand.trim() : (existing.brand ?? ''),
+      patch.item_type ?? existing.item_type ?? 'grocery',
+      patch.pack_label ?? existing.pack_label,
+      patch.shop_bucket ?? existing.shop_bucket,
+      patch.estimated_inr ?? existing.estimated_inr,
+      id,
+      householdId,
+    ]
+  );
+
+  const updated = await db.queryOne<ChecklistItemRow>(
+    'SELECT * FROM shopping_checklist WHERE id = ? AND household_id = ?',
+    [id, householdId]
+  );
+  return updated ? mapChecklistRow(updated) : null;
+}
+
+export async function toggleAllChecklistItems(
+  db: DbClient,
+  householdId: string,
+  input: {
+    is_checked: boolean;
+    shop_bucket?: ShopBucket;
+    item_type?: ChecklistItemType;
+  }
+): Promise<ChecklistResponse> {
+  const checkedInt = input.is_checked ? 1 : 0;
+  const clauses: string[] = ['household_id = ?'];
+  const params: Array<string | number> = [checkedInt, householdId];
+
+  if (input.shop_bucket) {
+    clauses.push('shop_bucket = ?');
+    params.push(input.shop_bucket);
+  }
+  if (input.item_type) {
+    clauses.push('item_type = ?');
+    params.push(input.item_type);
+  }
+
+  await db.run(
+    `UPDATE shopping_checklist SET is_checked = ? WHERE ${clauses.join(' AND ')}`,
+    params
+  );
+
+  return getChecklist(db, householdId);
+}
+
+export async function deleteChecklistItem(
+  db: DbClient,
+  householdId: string,
+  id: number
+): Promise<boolean> {
+  const existing = await db.queryOne<{ id: number }>(
+    'SELECT id FROM shopping_checklist WHERE id = ? AND household_id = ?',
+    [id, householdId]
+  );
   if (!existing) return false;
-  db.prepare('DELETE FROM shopping_checklist WHERE id = ?').run(id);
+  await db.run('DELETE FROM shopping_checklist WHERE id = ? AND household_id = ?', [
+    id,
+    householdId,
+  ]);
   return true;
 }
 
-export function syncChecklistFromPlanAndPantry(db: DatabaseSync): {
+export async function syncChecklistFromPlanAndPantry(
+  db: DbClient,
+  householdId: string
+): Promise<{
   addedCount: number;
   items: ChecklistItem[];
   totals: ChecklistTotals;
-} {
-  const pantryRows = db
-    .prepare('SELECT * FROM pantry_items')
-    .all() as unknown as PantryItemRow[];
+}> {
+  const pantryRows = await db.queryAll<PantryItemRow>(
+    'SELECT * FROM pantry_items WHERE household_id = ?',
+    [householdId]
+  );
   const pantryItems = pantryRows.map(mapPantryRow);
   const pantryMap = buildPantryLookup(pantryItems);
 
-  const existingRows = db
-    .prepare('SELECT normalized_name FROM shopping_checklist')
-    .all() as unknown as Array<{ normalized_name: string }>;
+  const existingRows = await db.queryAll<{ normalized_name: string }>(
+    'SELECT normalized_name FROM shopping_checklist WHERE household_id = ?',
+    [householdId]
+  );
   const existingNormalized = new Set(existingRows.map((r) => r.normalized_name));
 
-  const plannedRecipeIds = db
-    .prepare('SELECT DISTINCT recipe_id FROM meal_plan_slots WHERE recipe_id IS NOT NULL')
-    .all() as unknown as Array<{ recipe_id: number }>;
+  const plannedRecipeIds = await db.queryAll<{ recipe_id: number }>(
+    `SELECT DISTINCT recipe_id FROM meal_plan_slot_dishes WHERE household_id = ? AND recipe_id IS NOT NULL
+     UNION
+     SELECT DISTINCT recipe_id FROM meal_plan_slots WHERE household_id = ? AND recipe_id IS NOT NULL`,
+    [householdId, householdId]
+  );
 
   let addedCount = 0;
 
-  db.exec('BEGIN');
-  try {
-    const insertChecklist = db.prepare(`
-      INSERT OR IGNORE INTO shopping_checklist (
-        ingredient_name, normalized_name, shop_bucket, pack_label, estimated_inr, source, is_checked
-      ) VALUES (?, ?, ?, ?, ?, ?, 0)
-    `);
+  await db.transaction(async (tx) => {
+    const insertSql = `
+      INSERT INTO shopping_checklist (
+        household_id, ingredient_name, normalized_name, search_name, brand, shop_bucket, pack_label, estimated_inr, source, is_checked
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT (household_id, normalized_name) DO NOTHING
+    `;
 
     if (plannedRecipeIds.length > 0) {
       const placeholders = plannedRecipeIds.map(() => '?').join(',');
-      const recipeRows = db
-        .prepare(`SELECT * FROM recipes WHERE id IN (${placeholders})`)
-        .all(...plannedRecipeIds.map((r) => r.recipe_id)) as unknown as RecipeRow[];
+      const recipeRows = await tx.queryAll<RecipeRow>(
+        `SELECT * FROM recipes WHERE household_id = ? AND id IN (${placeholders})`,
+        [householdId, ...plannedRecipeIds.map((r) => r.recipe_id)]
+      );
 
       for (const rRow of recipeRows) {
         const recipe = mapRecipeRow(rRow);
@@ -307,18 +405,31 @@ export function syncChecklistFromPlanAndPantry(db: DatabaseSync): {
             continue;
           }
 
-          const norm = pantryMatch?.normalized_name ?? (ing.normalizedName || normalizeName(ing.name));
+          const norm =
+            pantryMatch?.normalized_name ?? (ing.normalizedName || normalizeName(ing.name));
           if (existingNormalized.has(norm)) {
             continue;
           }
 
           const name = pantryMatch?.name ?? ing.name;
+          const searchName = pantryMatch?.search_name ?? deriveSearchName(name);
+          const brand = pantryMatch?.brand ?? '';
           const bucket = pantryMatch?.shop_bucket ?? ing.shopBucket;
           const pack = pantryMatch?.default_pack ?? ing.packSize;
           const inr = pantryMatch?.estimated_inr ?? ing.estimatedInr;
 
-          const res = insertChecklist.run(name, norm, bucket, pack, inr, 'meal_plan');
-          if (Number(res.changes) > 0) {
+          const res = await tx.run(insertSql, [
+            householdId,
+            name,
+            norm,
+            searchName,
+            brand,
+            bucket,
+            pack,
+            inr,
+            'meal_plan',
+          ]);
+          if (res.changes > 0) {
             existingNormalized.add(norm);
             addedCount += 1;
           }
@@ -326,122 +437,120 @@ export function syncChecklistFromPlanAndPantry(db: DatabaseSync): {
       }
     }
 
-    // Also include pantry items running low
     for (const pItem of pantryItems) {
       if (pItem.status !== 'low') continue;
       if (existingNormalized.has(pItem.normalized_name)) continue;
 
-      const res = insertChecklist.run(
+      const res = await tx.run(insertSql, [
+        householdId,
         pItem.name,
         pItem.normalized_name,
+        pItem.search_name || deriveSearchName(pItem.name),
+        pItem.brand ?? '',
         pItem.shop_bucket,
         pItem.default_pack,
         pItem.estimated_inr,
-        'pantry_low'
-      );
-      if (Number(res.changes) > 0) {
+        'pantry_low',
+      ]);
+      if (res.changes > 0) {
         existingNormalized.add(pItem.normalized_name);
         addedCount += 1;
       }
     }
+  });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  const { items, totals } = getChecklist(db);
+  const { items, totals } = await getChecklist(db, householdId);
   return { addedCount, items, totals };
 }
 
-export function completePurchaseAndRestock(db: DatabaseSync): {
+export async function completePurchaseAndRestock(
+  db: DbClient,
+  householdId: string
+): Promise<{
   restockedCount: number;
   items: ChecklistItem[];
   totals: ChecklistTotals;
-} {
-  const checkedRows = db
-    .prepare('SELECT * FROM shopping_checklist WHERE is_checked = 1')
-    .all() as unknown as ChecklistItemRow[];
+}> {
+  const checkedRows = await db.queryAll<ChecklistItemRow>(
+    'SELECT * FROM shopping_checklist WHERE household_id = ? AND is_checked = 1',
+    [householdId]
+  );
 
   let restockedCount = 0;
 
-  db.exec('BEGIN');
-  try {
-    const findPantry = db.prepare(
-      'SELECT * FROM pantry_items WHERE normalized_name = ? OR LOWER(name) = LOWER(?)'
-    );
-    const updatePantry = db.prepare(`
-      UPDATE pantry_items
-      SET status = 'plenty',
-          use_soon = 0,
-          quantity_label = ?,
-          updated_at = datetime('now')
-      WHERE id = ?
-    `);
-    const insertPantry = db.prepare(`
-      INSERT INTO pantry_items (
-        name, normalized_name, category, shop_bucket, status,
-        quantity_label, is_perishable, use_soon, is_masala_staple,
-        estimated_inr, default_pack
-      ) VALUES (?, ?, ?, ?, 'plenty', ?, ?, 0, 0, ?, ?)
-    `);
-
+  await db.transaction(async (tx) => {
     for (const row of checkedRows) {
-      // Household items are cleared from the checklist without polluting food pantry_items
       if (row.item_type === 'household') {
         restockedCount += 1;
         continue;
       }
 
-      const existingPantry = findPantry.get(
-        row.normalized_name,
-        row.ingredient_name
-      ) as unknown as PantryItemRow | undefined;
+      const existingPantry = await tx.queryOne<PantryItemRow>(
+        'SELECT * FROM pantry_items WHERE household_id = ? AND (normalized_name = ? OR LOWER(name) = LOWER(?))',
+        [householdId, row.normalized_name, row.ingredient_name]
+      );
 
       if (existingPantry) {
-        updatePantry.run(row.pack_label, existingPantry.id);
+        await tx.run(
+          `UPDATE pantry_items
+           SET status = 'plenty',
+               use_soon = 0,
+               quantity_label = ?,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND household_id = ?`,
+          [row.pack_label, existingPantry.id, householdId]
+        );
       } else {
         const category = BUCKET_TO_CATEGORY[row.shop_bucket] ?? 'Kirana & Grains';
         const isPerishable =
           row.shop_bucket === 'Sabzi Mandi' || row.shop_bucket === 'Dairy' ? 1 : 0;
-        insertPantry.run(
-          row.ingredient_name,
-          row.normalized_name,
-          category,
-          row.shop_bucket,
-          row.pack_label,
-          isPerishable,
-          row.estimated_inr,
-          row.pack_label
+        await tx.run(
+          `INSERT INTO pantry_items (
+             household_id, name, normalized_name, search_name, category, shop_bucket, status,
+             quantity_label, is_perishable, use_soon, is_masala_staple,
+             estimated_inr, default_pack
+           ) VALUES (?, ?, ?, ?, ?, ?, 'plenty', ?, ?, 0, 0, ?, ?)`,
+          [
+            householdId,
+            row.ingredient_name,
+            row.normalized_name,
+            row.search_name || deriveSearchName(row.ingredient_name),
+            category,
+            row.shop_bucket,
+            row.pack_label,
+            isPerishable,
+            row.estimated_inr,
+            row.pack_label,
+          ]
         );
       }
       restockedCount += 1;
     }
 
     if (checkedRows.length > 0) {
-      db.prepare('DELETE FROM shopping_checklist WHERE is_checked = 1').run();
+      await tx.run(
+        'DELETE FROM shopping_checklist WHERE household_id = ? AND is_checked = 1',
+        [householdId]
+      );
     }
+  });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  const { items, totals } = getChecklist(db);
+  const { items, totals } = await getChecklist(db, householdId);
   return { restockedCount, items, totals };
 }
 
-export function generateWhatsAppText(db: DatabaseSync): string {
-  const { items } = getChecklist(db);
+export async function generateWhatsAppText(
+  db: DbClient,
+  householdId: string
+): Promise<string> {
+  const { items } = await getChecklist(db, householdId);
   const unchecked = items.filter((item) => !item.is_checked);
 
   if (unchecked.length === 0) {
     return 'OneStopMealPrep Grocery List\nAll items checked off! Approx. Total: ₹0';
   }
 
-  const shopLabels = getShopLabels(db);
+  const shopLabels = await getShopLabels(db, householdId);
   const lines: string[] = ['*OneStopMealPrep Grocery List*', ''];
   let totalInr = 0;
 
@@ -469,6 +578,6 @@ export function generateWhatsAppText(db: DatabaseSync): string {
     lines.push('');
   }
 
-  lines.push(`Approx. Total: ₹${totalInr}`);
+  lines.push(`*Approx. Total: ₹${totalInr}*`);
   return lines.join('\n');
 }

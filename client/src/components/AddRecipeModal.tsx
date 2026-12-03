@@ -135,6 +135,7 @@ export function AddRecipeModal({
   const [servings, setServings] = useState('2');
   const [proteinGrams, setProteinGrams] = useState('');
   const [calories, setCalories] = useState('');
+  const [dishRole, setDishRole] = useState<'main' | 'side'>('main');
   const [ingredients, setIngredients] = useState<IngredientRow[]>([{ ...EMPTY_INGREDIENT }]);
   const [steps, setSteps] = useState<StepRow[]>([{ ...EMPTY_STEP }]);
   const [prepTasks, setPrepTasks] = useState<PrepTaskRow[]>([]);
@@ -165,6 +166,7 @@ export function AddRecipeModal({
       setServings(String(editingRecipe.servings ?? 2));
       setProteinGrams(editingRecipe.protein_grams ? String(editingRecipe.protein_grams) : '');
       setCalories(editingRecipe.calories ? String(editingRecipe.calories) : '');
+      setDishRole(editingRecipe.dish_role === 'side' ? 'side' : 'main');
       setIngredients(
         editingRecipe.ingredients.length > 0
           ? editingRecipe.ingredients.map((ing) => ({
@@ -385,6 +387,7 @@ export function AddRecipeModal({
         servings: Number(servings) || 2,
         protein_grams: Number(proteinGrams) || 0,
         calories: Number(calories) || 0,
+        dish_role: dishRole,
         ingredients: validIngredients.map((ing) => ({
           name: ing.name.trim(),
           normalizedName: ing.name.trim().toLowerCase(),
@@ -440,12 +443,12 @@ export function AddRecipeModal({
     >
       <div className="w-full max-w-[720px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_8px_32px_rgba(28,26,23,0.10)] overflow-hidden my-auto">
         {/* Header */}
-        <div className="px-6 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <ChefHat className="w-5 h-5 text-[#4D7C0F]" strokeWidth={1.75} />
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ChefHat className="w-5 h-5 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
             <h2
               id="add-recipe-modal-title"
-              className="font-display font-semibold text-[21px] text-[#1C1A17]"
+              className="font-display font-semibold text-[19px] sm:text-[21px] text-[#1C1A17] truncate"
             >
               {editingRecipe ? 'Edit Recipe' : 'Add Custom Recipe'}
             </h2>
@@ -454,14 +457,14 @@ export function AddRecipeModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="w-9 h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Section tabs */}
-        <div className="flex border-b border-[#E4DDD0] bg-[#FFFFFF] overflow-x-auto">
+        <div className="flex flex-wrap border-b border-[#E4DDD0] bg-[#FFFFFF]">
           {SECTIONS.map((s) => (
             <button
               key={s.key}
@@ -579,6 +582,35 @@ export function AddRecipeModal({
                       placeholder="0"
                       className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
                     />
+                  </div>
+                </div>
+
+                {/* Dish Role (Main vs Side / Accompaniment) */}
+                <div>
+                  <label className="block text-[12px] font-medium text-[#575148] mb-1.5">Dish Role</label>
+                  <div className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 text-[12px]">
+                    <button
+                      type="button"
+                      onClick={() => setDishRole('main')}
+                      className={`h-8 px-3 rounded-md font-medium transition-colors ${
+                        dishRole === 'main'
+                          ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                          : 'text-[#575148] hover:text-[#1C1A17]'
+                      }`}
+                    >
+                      Main Dish
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDishRole('side')}
+                      className={`h-8 px-3 rounded-md font-medium transition-colors ${
+                        dishRole === 'side'
+                          ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                          : 'text-[#575148] hover:text-[#1C1A17]'
+                      }`}
+                    >
+                      Side / Chutney / Raita
+                    </button>
                   </div>
                 </div>
 
@@ -882,24 +914,24 @@ export function AddRecipeModal({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 bg-[#FAF7F2] border-t border-[#E4DDD0] flex items-center justify-between gap-3">
+          <div className="px-4 sm:px-6 py-4 bg-[#FAF7F2] border-t border-[#E4DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-[12px] text-[#7A7267]">
               Fill <strong>Basics</strong> then add ingredients &amp; steps for best results.
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 px-4 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[13px] font-medium text-[#575148] hover:text-[#1C1A17]"
+                className="h-10 sm:h-9 px-4 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[13px] font-medium text-[#575148] hover:text-[#1C1A17] whitespace-nowrap shrink-0"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || !title.trim()}
-                className="h-9 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors"
+                className="h-10 sm:h-9 px-4 sm:px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
               >
-                <ChefHat className="w-4 h-4" strokeWidth={1.75} />
+                <ChefHat className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 {saving
                   ? editingRecipe
                     ? 'Saving Changes…'

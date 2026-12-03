@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   Copy,
@@ -127,6 +127,11 @@ interface ChecklistPageProps {
   onDeleteItem: (id: number) => Promise<void>;
   onSyncChecklist: () => Promise<number>;
   onCompletePurchase: () => Promise<number>;
+  onToggleAll?: (input: {
+    is_checked: boolean;
+    shop_bucket?: ShopBucket;
+    item_type?: ChecklistItemType;
+  }) => Promise<void>;
   onGetWhatsAppText: () => Promise<string>;
   onRetry: () => void;
 }
@@ -147,15 +152,32 @@ export function ChecklistPage({
   onDeleteItem,
   onSyncChecklist,
   onCompletePurchase,
+  onToggleAll,
   onGetWhatsAppText,
   onRetry,
 }: ChecklistPageProps) {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [openBuyItemId, setOpenBuyItemId] = useState<number | null>(null);
+  const [openBuyUpward, setOpenBuyUpward] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen && openBuyItemId === null && !addOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setOpenBuyItemId(null);
+        setAddOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen, openBuyItemId, addOpen]);
   const [itemTypeFilter, setItemTypeFilter] = useState<'grocery' | 'household' | 'all'>('grocery');
   const [addItemType, setAddItemType] = useState<ChecklistItemType>('grocery');
   const [ingredientName, setIngredientName] = useState('');
+  const [brand, setBrand] = useState('');
   const [shopBucket, setShopBucket] = useState<ShopBucket>('Sabzi Mandi');
   const [packLabel, setPackLabel] = useState('500g');
   const [estimatedInr, setEstimatedInr] = useState('');
@@ -188,6 +210,7 @@ export function ChecklistPage({
       shopBucket: ShopBucket;
       packLabel: string;
       estimatedInr: number;
+      brand?: string;
       onList: boolean;
     }>[]
   >(() => {
@@ -197,6 +220,7 @@ export function ChecklistPage({
         shopBucket: ShopBucket;
         packLabel: string;
         estimatedInr: number;
+        brand?: string;
         onList: boolean;
       }>
     >();
@@ -210,13 +234,14 @@ export function ChecklistPage({
         id: `list-${item.id}`,
         label: item.ingredient_name,
         normalized: item.normalized_name,
-        meta: `${getShopLabel(item.shop_bucket, shopLabels)} · ${item.pack_label}`,
+        meta: `${getShopLabel(item.shop_bucket, shopLabels)} · ${item.pack_label}${item.brand ? ` · ${item.brand}` : ''}`,
         badge: item.is_checked ? 'Checked' : 'Already on list',
         badgeTone: item.is_checked ? 'green' : 'amber',
         data: {
           shopBucket: item.shop_bucket,
           packLabel: item.pack_label,
           estimatedInr: item.estimated_inr,
+          brand: item.brand,
           onList: true,
         },
       });
@@ -242,6 +267,7 @@ export function ChecklistPage({
           shopBucket: p.shop_bucket,
           packLabel: p.default_pack || p.quantity_label || '250g',
           estimatedInr: p.estimated_inr || 40,
+          brand: p.brand,
           onList: false,
         },
       });
@@ -278,6 +304,7 @@ export function ChecklistPage({
       shopBucket: ShopBucket;
       packLabel: string;
       estimatedInr: number;
+      brand?: string;
       onList: boolean;
     }>[]
   >(() => {
@@ -287,6 +314,7 @@ export function ChecklistPage({
         shopBucket: ShopBucket;
         packLabel: string;
         estimatedInr: number;
+        brand?: string;
         onList: boolean;
       }>
     >();
@@ -298,14 +326,33 @@ export function ChecklistPage({
         id: `hh-list-${item.id}`,
         label: item.ingredient_name,
         normalized: item.normalized_name,
-        meta: `${getShopLabel(item.shop_bucket, shopLabels)} · ${item.pack_label}`,
+        meta: `${getShopLabel(item.shop_bucket, shopLabels)} · ${item.pack_label}${item.brand ? ` · ${item.brand}` : ''}`,
         badge: item.is_checked ? 'Checked' : 'On list',
         badgeTone: item.is_checked ? 'green' : 'amber',
         data: {
           shopBucket: item.shop_bucket,
           packLabel: item.pack_label,
           estimatedInr: item.estimated_inr,
+          brand: item.brand,
           onList: true,
+        },
+      });
+    }
+
+    for (const dbCat of data.householdCatalog ?? []) {
+      const key = dbCat.name.trim().toLowerCase();
+      if (!key || map.has(key)) continue;
+      map.set(key, {
+        id: `hh-db-${dbCat.id}`,
+        label: dbCat.name,
+        normalized: dbCat.normalized_name,
+        meta: `${getShopLabel(dbCat.shop_bucket, shopLabels)} · ${dbCat.default_pack}${dbCat.brand ? ` · ${dbCat.brand}` : ''}`,
+        data: {
+          shopBucket: dbCat.shop_bucket,
+          packLabel: dbCat.default_pack,
+          estimatedInr: dbCat.estimated_inr,
+          brand: dbCat.brand,
+          onList: false,
         },
       });
     }
@@ -329,7 +376,7 @@ export function ChecklistPage({
     return Array.from(map.values()).sort((a, b) =>
       a.label.localeCompare(b.label),
     );
-  }, [items, householdCatalog, shopLabels]);
+  }, [items, data.householdCatalog, householdCatalog, shopLabels]);
 
   const visibleItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -373,6 +420,7 @@ export function ChecklistPage({
     try {
       await onAddItem({
         ingredient_name: trimmed,
+        brand: brand.trim(),
         item_type: addItemType,
         shop_bucket: shopBucket,
         pack_label: packLabel.trim() || '1 pack',
@@ -394,7 +442,9 @@ export function ChecklistPage({
         });
       }
       setIngredientName('');
+      setBrand('');
       setEstimatedInr('');
+      setAddOpen(false);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Could not add checklist item.',
@@ -503,7 +553,7 @@ export function ChecklistPage({
             type="button"
             onClick={() => setAddOpen((prev) => !prev)}
             aria-expanded={addOpen}
-            className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
             <span>{addOpen ? 'Close' : 'Add Item'}</span>
@@ -515,7 +565,7 @@ export function ChecklistPage({
               onClick={() => setMenuOpen((prev) => !prev)}
               aria-label="More shopping list actions"
               aria-expanded={menuOpen}
-              className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
             >
               <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -527,7 +577,7 @@ export function ChecklistPage({
                   onClick={() => setMenuOpen(false)}
                   aria-hidden="true"
                 />
-                <div className="absolute right-0 mt-1.5 w-60 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
                   <button
                     type="button"
                     disabled={syncing}
@@ -591,35 +641,36 @@ export function ChecklistPage({
         </div>
       )}
 
-      {/* Prominent Finish Shopping & Restock Pantry Bar */}
-      {totals.checkedCount > 0 && (
-        <div className="px-4 py-3 rounded-xl bg-[#ECFCCB] border border-[#4D7C0F] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-[14px] text-[#1C1A17] font-medium">
-            <ShoppingBag className="w-4 h-4 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
-            <span>
-              <span className="font-mono-data font-semibold">{totals.checkedCount}</span>{' '}
-              {totals.checkedCount === 1 ? 'item' : 'items'} in your basket ready to restock.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleCompletePurchase}
-            disabled={completing}
-            className="min-h-[40px] px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
-          >
-            <Check className="w-4 h-4" strokeWidth={2} />
-            <span>
-              {completing
-                ? 'Restocking Pantry…'
-                : `Finish Shopping & Restock (${totals.checkedCount})`}
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* On-demand Quick-Add Grocery / Household Bar */}
+      {/* Add Shop List Item Popup Modal */}
       {addOpen && (
-      <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] p-4 sm:p-5 space-y-3">
+      <div
+        className="fixed inset-0 z-50 bg-[#1C1A17]/40 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shop-add-modal-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setAddOpen(false);
+        }}
+      >
+        <div className="w-full max-w-[680px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_12px_36px_rgba(28,26,23,0.14)] overflow-hidden my-auto">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
+            <h2
+              id="shop-add-modal-title"
+              className="font-display font-semibold text-[19px] sm:text-[21px] text-[#1C1A17]"
+            >
+              Add Shop List Item
+            </h2>
+            <button
+              type="button"
+              onClick={() => setAddOpen(false)}
+              aria-label="Close add shop item"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center shrink-0"
+            >
+              <X className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-6 space-y-4 max-h-[78dvh] overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 text-[12px]">
             <button
@@ -655,9 +706,9 @@ export function ChecklistPage({
 
         <form
           onSubmit={handleAddSubmit}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_0.8fr_0.6fr_auto] gap-2.5 items-end"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end"
         >
-          <div>
+          <div className="sm:col-span-2">
             <label
               htmlFor="shop-add-name"
               className="block text-[12px] font-medium text-[#575148] mb-1"
@@ -673,6 +724,7 @@ export function ChecklistPage({
                 if (opt.data) {
                   setShopBucket(opt.data.shopBucket);
                   setPackLabel(opt.data.packLabel);
+                  setBrand(opt.data.brand ?? '');
                   setEstimatedInr(opt.data.estimatedInr > 0 ? String(opt.data.estimatedInr) : '');
                 }
               }}
@@ -736,6 +788,23 @@ export function ChecklistPage({
 
           <div>
             <label
+              htmlFor="shop-add-brand"
+              className="block text-[12px] font-medium text-[#575148] mb-1"
+            >
+              Brand (optional)
+            </label>
+            <input
+              id="shop-add-brand"
+              type="text"
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              placeholder="e.g. Surf Excel, Amul"
+              className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
               htmlFor="shop-add-inr"
               className="block text-[12px] font-medium text-[#575148] mb-1"
             >
@@ -753,14 +822,16 @@ export function ChecklistPage({
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={adding}
-            className="h-11 px-4 rounded-lg bg-[#1C1A17] hover:bg-[#575148] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
-          >
-            <Plus className="w-4 h-4" strokeWidth={1.75} />
-            <span>{adding ? 'Adding…' : 'Add Item'}</span>
-          </button>
+          <div className="sm:col-span-2 flex justify-end pt-1">
+            <button
+              type="submit"
+              disabled={adding}
+              className="w-full sm:w-auto h-10 px-5 rounded-lg bg-[#1C1A17] hover:bg-[#575148] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              <span>{adding ? 'Adding…' : 'Add Item'}</span>
+            </button>
+          </div>
         </form>
 
         {formError && (
@@ -768,49 +839,109 @@ export function ChecklistPage({
             {formError}
           </p>
         )}
-      </section>
+          </div>
+        </div>
+      </div>
       )}
 
-      {/* Groceries / Household / All Toggle + Shop Bucket Filter Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
-          role="group"
-          aria-label="Checklist item type"
-        >
-          {(
-            [
-              { key: 'grocery', label: `Groceries (${groceryCount})` },
-              { key: 'household', label: `Household (${householdCount})` },
-              { key: 'all', label: `All (${items.length})` },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              aria-pressed={itemTypeFilter === tab.key}
-              onClick={() => {
-                setItemTypeFilter(tab.key);
-                if (tab.key === 'household') {
-                  setAddItemType('household');
-                  setShopBucket('Supermarket');
-                } else if (tab.key === 'grocery') {
-                  setAddItemType('grocery');
+      {/* Groceries / Household / All Toggle + Global Select All + Shop Bucket Filter */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5">
+          <div
+            className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
+            role="group"
+            aria-label="Checklist item type"
+          >
+            {(
+              [
+                { key: 'grocery', label: `Groceries (${groceryCount})` },
+                { key: 'household', label: `Household (${householdCount})` },
+                { key: 'all', label: `All (${items.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                aria-pressed={itemTypeFilter === tab.key}
+                onClick={() => {
+                  setItemTypeFilter(tab.key);
+                  if (tab.key === 'household') {
+                    setAddItemType('household');
+                    setShopBucket('Supermarket');
+                  } else if (tab.key === 'grocery') {
+                    setAddItemType('grocery');
+                  }
+                }}
+                className={`min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-md font-medium transition-colors ${
+                  itemTypeFilter === tab.key
+                    ? 'bg-[#1C1A17] text-[#FAF7F2]'
+                    : 'text-[#575148] hover:text-[#1C1A17]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {onToggleAll && visibleItems.length > 0 && (() => {
+            const allFilteredChecked = visibleItems.every((i) => i.is_checked);
+            return (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={allFilteredChecked}
+                onClick={() =>
+                  void onToggleAll({
+                    is_checked: !allFilteredChecked,
+                    shop_bucket: activeBucket === 'All Shops' ? undefined : activeBucket,
+                    item_type: itemTypeFilter === 'all' ? undefined : itemTypeFilter,
+                  })
                 }
-              }}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-                itemTypeFilter === tab.key
-                  ? 'bg-[#1C1A17] text-[#FAF7F2]'
-                  : 'text-[#575148] hover:text-[#1C1A17]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#4D7C0F] text-[12px] font-medium text-[#1C1A17] inline-flex items-center gap-2 transition-colors"
+              >
+                <span
+                  className={`w-4 h-4 rounded border flex items-center justify-center ${
+                    allFilteredChecked
+                      ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
+                      : 'bg-[#FFFFFF] border-[#D0C6B4]'
+                  }`}
+                >
+                  {allFilteredChecked && <Check className="w-3 h-3" strokeWidth={2.5} />}
+                </span>
+                <span>Select All</span>
+              </button>
+            );
+          })()}
         </div>
 
+        {/* Mobile: Single Compact Dropdown (zero stacking) */}
+        <div className="sm:hidden w-full">
+          <SelectField
+            value={activeBucket}
+            onChange={(val) => onBucketChange(val as ChecklistBucketFilter)}
+            options={BUCKET_TABS.map((bucket) => {
+              const stats =
+                bucket === 'All Shops'
+                  ? { count: totals.totalCount, inr: totals.totalInr }
+                  : totals.byBucket[bucket] ?? { count: 0, inr: 0 };
+              const label =
+                bucket === 'All Shops'
+                  ? 'All Shops'
+                  : getShopLabel(bucket, shopLabels);
+              return {
+                value: bucket,
+                label: `${label} (${stats.count} · ₹${stats.inr})`,
+              };
+            })}
+            ariaLabel="Shop bucket filter"
+            heightClass="h-10"
+            textSizeClass="text-[13px]"
+          />
+        </div>
+
+        {/* Desktop: Compact Inline Tabs */}
         <div
-          className="flex flex-wrap items-center gap-1.5"
+          className="hidden sm:flex sm:flex-wrap items-center gap-1.5"
           role="tablist"
           aria-label="Shop bucket filter"
         >
@@ -828,7 +959,7 @@ export function ChecklistPage({
               role="tab"
               aria-selected={active}
               onClick={() => onBucketChange(bucket)}
-              className={`min-h-[40px] px-3.5 rounded-lg text-[13px] font-medium border inline-flex items-center gap-2 transition-colors ${
+              className={`min-h-[40px] sm:min-h-[38px] px-3 rounded-lg text-[12px] sm:text-[13px] font-medium border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 active
                   ? 'bg-[#4D7C0F] text-[#FAF7F2] border-[#4D7C0F]'
                   : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
@@ -899,18 +1030,48 @@ export function ChecklistPage({
               (acc, item) => acc + item.estimated_inr,
               0,
             );
+            const allInBucketChecked =
+              bucketItems.length > 0 && bucketItems.every((i) => i.is_checked);
 
             return (
               <section
                 key={bucket}
                 className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden"
               >
-                {/* Group Header */}
-                <div className="px-4 py-2.5 bg-[#F2ECE1] border-b border-[#E4DDD0] flex items-center justify-between gap-2">
-                  <h2 className="font-display font-semibold text-[16px] text-[#1C1A17]">
-                    {getShopLabel(bucket, shopLabels)}
-                  </h2>
-                  <span className="font-mono-data text-[12px] text-[#575148]">
+                {/* Group Header with Per-Shop Select All */}
+                <div className="px-3 sm:px-4 py-2.5 bg-[#F2ECE1] border-b border-[#E4DDD0] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {onToggleAll && (
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={allInBucketChecked}
+                        aria-label={`Select all in ${getShopLabel(bucket, shopLabels)}`}
+                        onClick={() =>
+                          void onToggleAll({
+                            is_checked: !allInBucketChecked,
+                            shop_bucket: bucket,
+                            item_type: itemTypeFilter === 'all' ? undefined : itemTypeFilter,
+                          })
+                        }
+                        className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-[#E4DDD0]/60 transition-colors shrink-0"
+                      >
+                        <span
+                          className={`w-5 h-5 rounded border flex items-center justify-center ${
+                            allInBucketChecked
+                              ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
+                              : 'bg-[#FFFFFF] border-[#D0C6B4]'
+                          }`}
+                        >
+                          {allInBucketChecked && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
+                        </span>
+                      </button>
+                    )}
+                    <h2 className="font-display font-semibold text-[16px] text-[#1C1A17] truncate">
+                      {getShopLabel(bucket, shopLabels)}
+                    </h2>
+                  </div>
+                  <span className="font-mono-data text-[12px] text-[#575148] shrink-0">
                     {bucketItems.length} {bucketItems.length === 1 ? 'item' : 'items'} · ~₹
                     {bucketTotal}
                   </span>
@@ -920,7 +1081,10 @@ export function ChecklistPage({
                 <div className="divide-y divide-[#E4DDD0]">
                   {bucketItems.map((item) => {
                     const isBusy = busyRowId === item.id;
-                    const links = getQuickCommerceLinks(item.ingredient_name);
+                    const searchTerm = `${item.brand ? `${item.brand} ` : ''}${
+                      item.search_name || item.ingredient_name
+                    }`.trim();
+                    const links = getQuickCommerceLinks(searchTerm);
 
                     return (
                       <div
@@ -966,6 +1130,12 @@ export function ChecklistPage({
                               {item.ingredient_name}
                             </span>
 
+                            {item.brand && (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#F2ECE1] text-[#365314] border border-[#DCE7C5]">
+                                {item.brand}
+                              </span>
+                            )}
+
                             <span className="px-2 py-0.5 rounded font-mono-data text-[11px] bg-[#FAF7F2] border border-[#E4DDD0] text-[#1C1A17]">
                               {item.pack_label}
                             </span>
@@ -989,20 +1159,60 @@ export function ChecklistPage({
                         </div>
 
                         {/* Quick-Commerce Links & Delete */}
-                        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-1.5 pl-11 lg:pl-0 shrink-0">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {links.map((link) => (
-                              <a
-                                key={link.id}
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="min-h-[34px] px-2 py-1 rounded-md border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[11px] font-medium text-[#575148] hover:text-[#1C1A17] inline-flex items-center gap-1 transition-colors"
-                              >
-                                <span>{link.label}</span>
-                                <ExternalLink className="w-2.5 h-2.5" strokeWidth={1.75} />
-                              </a>
-                            ))}
+                        <div className="flex items-center justify-between lg:justify-end gap-1.5 pl-11 lg:pl-0 shrink-0">
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                setOpenBuyUpward(window.innerHeight - rect.bottom < 250);
+                                setOpenBuyItemId((prev) =>
+                                  prev === item.id ? null : item.id,
+                                );
+                              }}
+                              aria-expanded={openBuyItemId === item.id}
+                              aria-label={`Buy ${item.ingredient_name} online`}
+                              className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                openBuyItemId === item.id
+                                  ? 'border-[#4D7C0F] bg-[#ECFCCB] text-[#3F6212]'
+                                  : 'border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[#575148] hover:text-[#1C1A17]'
+                              }`}
+                            >
+                              <span>Buy</span>
+                              <ExternalLink className="w-3 h-3" strokeWidth={1.75} />
+                            </button>
+
+                            {openBuyItemId === item.id && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-20"
+                                  onClick={() => setOpenBuyItemId(null)}
+                                  aria-hidden="true"
+                                />
+                                <div
+                                  className={`absolute left-0 lg:left-auto lg:right-0 ${
+                                    openBuyUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                  } w-44 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1 z-30`}
+                                >
+                                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#7A7267] border-b border-[#EFE9DC]">
+                                    Order on
+                                  </div>
+                                  {links.map((link) => (
+                                    <a
+                                      key={link.id}
+                                      href={link.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() => setOpenBuyItemId(null)}
+                                      className="w-full px-3 py-2 text-[12px] font-medium text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center justify-between transition-colors"
+                                    >
+                                      <span>{link.label}</span>
+                                      <ExternalLink className="w-3 h-3 text-[#7A7267]" strokeWidth={1.75} />
+                                    </a>
+                                  ))}
+                                </div>
+                              </>
+                            )}
                           </div>
 
                           <button
@@ -1010,7 +1220,7 @@ export function ChecklistPage({
                             disabled={isBusy}
                             onClick={() => handleDelete(item)}
                             aria-label={`Delete ${item.ingredient_name}`}
-                            className="w-11 h-11 rounded-lg border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-40"
+                            className="w-10 h-10 rounded-lg border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
                           >
                             <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                           </button>
@@ -1022,6 +1232,32 @@ export function ChecklistPage({
               </section>
             );
           })}
+        </div>
+      )}
+
+      {/* Sticky Purchase Banner above mobile bottom nav when items are checked */}
+      {totals.checkedCount > 0 && (
+        <div className="sticky bottom-[68px] md:bottom-4 z-20 px-4 py-3 rounded-xl bg-[#ECFCCB] border border-[#4D7C0F] shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-[14px] text-[#1C1A17] font-medium">
+            <ShoppingBag className="w-4 h-4 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
+            <span>
+              <span className="font-mono-data font-semibold">{totals.checkedCount}</span>{' '}
+              {totals.checkedCount === 1 ? 'item' : 'items'} in your basket ready to restock.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleCompletePurchase}
+            disabled={completing}
+            className="min-h-[40px] px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
+          >
+            <Check className="w-4 h-4" strokeWidth={2} />
+            <span>
+              {completing
+                ? 'Restocking Pantry…'
+                : `Finish Shopping & Restock (${totals.checkedCount})`}
+            </span>
+          </button>
         </div>
       )}
     </div>

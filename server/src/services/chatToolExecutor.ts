@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import { mapPantryRow, mapRecipeRow, type PantryItemRow, type RecipeRow } from '../db/mappers.js';
 import { MASALA_DABBA_STAPLES } from '../db/seed.js';
 import {
@@ -7,6 +7,7 @@ import {
   PANTRY_CATEGORIES,
   PANTRY_STATUSES,
   SHOP_BUCKETS,
+  deriveSearchName,
   normalizeName,
   type ChatAction,
   type ChatMutatedFlags,
@@ -31,7 +32,7 @@ import {
 export interface ToolContext {
   actions: ChatAction[];
   mutated: ChatMutatedFlags;
-  executeTool: (name: string, args: Record<string, unknown>) => unknown;
+  executeTool: (name: string, args: Record<string, unknown>) => Promise<unknown>;
 }
 
 const DAY_ALIASES: Record<string, DayOfWeek> = {
@@ -109,24 +110,27 @@ function inferCategoryAndBucket(name: string): {
   return { category: 'Sabzi & Herbs', shopBucket: 'Sabzi Mandi', isPerishable: true };
 }
 
-export function findPantryRowByName(
-  db: DatabaseSync,
+export async function findPantryRowByName(
+  db: DbClient,
+  householdId: string,
   rawName: string
-): PantryItemRow | undefined {
+): Promise<PantryItemRow | undefined> {
   const norm = normalizeName(rawName) || rawName.trim().toLowerCase();
   const alias = INDIAN_INGREDIENT_ALIASES[norm] ?? norm;
 
-  const exact = db
-    .prepare(
-      'SELECT * FROM pantry_items WHERE normalized_name IN (?, ?) OR LOWER(name) = LOWER(?)'
-    )
-    .get(norm, alias, rawName.trim()) as unknown as PantryItemRow | undefined;
+  const exact = await db.queryOne<PantryItemRow>(
+    `SELECT * FROM pantry_items
+     WHERE household_id = ? AND (normalized_name IN (?, ?) OR LOWER(name) = LOWER(?))`,
+    [householdId, norm, alias, rawName.trim()]
+  );
   if (exact) return exact;
 
-  const fuzzy = db
-    .prepare('SELECT * FROM pantry_items WHERE LOWER(name) LIKE ? OR normalized_name LIKE ? LIMIT 1')
-    .get(`%${alias}%`, `%${alias}%`) as unknown as PantryItemRow | undefined;
-  return fuzzy;
+  return db.queryOne<PantryItemRow>(
+    `SELECT * FROM pantry_items
+     WHERE household_id = ? AND (LOWER(name) LIKE ? OR normalized_name LIKE ?)
+     LIMIT 1`,
+    [householdId, `%${alias}%`, `%${alias}%`]
+  );
 }
 
 export const GEMINI_TOOLS = [
@@ -270,7 +274,10 @@ export const GEMINI_TOOLS = [
   },
 ];
 
-export function createToolExecutionContext(db: DatabaseSync): ToolContext {
+export function createToolExecutionContext(
+  db: DbClient,
+  householdId: string
+): ToolContext {
   const actions: ChatAction[] = [];
   const mutated: ChatMutatedFlags = {
     pantry: false,
@@ -280,10 +287,13 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     recipes: false,
   };
 
-  function getKitchenSnapshot() {
-    const profile = getProfile(db);
+  async function getKitchenSnapshot() {
+    const profile = await getProfile(db, householdId);
     const allPantry = (
-      db.prepare('SELECT * FROM pantry_items').all() as unknown as PantryItemRow[]
+      await db.queryAll<PantryItemRow>(
+        'SELECT * FROM pantry_items WHERE household_id = ?',
+        [householdId]
+      )
     ).map(mapPantryRow);
 
     const plentyItems = allPantry.filter((i) => i.status === 'plenty').map((i) => i.name);
@@ -292,9 +302,11 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
       .filter((i) => i.use_soon && i.status !== 'out')
       .map((i) => i.name);
 
-    const ready = scoreRecipes(db, { filter: 'ready' }).slice(0, 6);
-    const checklist = getChecklist(db);
-    const plan = getMealPlan(db).filter((s) => s.recipe_id !== null || s.custom_title !== null);
+    const ready = (await scoreRecipes(db, { filter: 'ready' }, householdId)).slice(0, 6);
+    const checklist = await getChecklist(db, householdId);
+    const plan = (await getMealPlan(db, householdId)).filter(
+      (s) => s.recipe_id !== null || s.custom_title !== null
+    );
 
     return {
       profile,
@@ -320,7 +332,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     };
   }
 
-  function updatePantryItems(args: Record<string, unknown>) {
+  async function updatePantryItems(args: Record<string, unknown>) {
     const rawItems = Array.isArray(args.items) ? args.items : [];
     const updated: PantryItem[] = [];
 
@@ -337,7 +349,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
       const qtyLabel =
         typeof itemInput.quantity_label === 'string' ? itemInput.quantity_label.trim() : '';
 
-      const existing = findPantryRowByName(db, rawName);
+      const existing = await findPantryRowByName(db, householdId, rawName);
       if (existing) {
         const nextUseSoon =
           itemInput.use_soon !== undefined
@@ -346,24 +358,27 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
               ? 0
               : existing.use_soon;
 
-        db.prepare(`
-          UPDATE pantry_items
-          SET status = ?,
-              quantity_label = ?,
-              use_soon = ?,
-              updated_at = datetime('now')
-          WHERE id = ?
-        `).run(
-          status,
-          qtyLabel || (status === 'plenty' ? existing.default_pack : existing.quantity_label),
-          nextUseSoon,
-          existing.id
+        await db.run(
+          `UPDATE pantry_items
+           SET status = ?,
+               quantity_label = ?,
+               use_soon = ?,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND household_id = ?`,
+          [
+            status,
+            qtyLabel || (status === 'plenty' ? existing.default_pack : existing.quantity_label),
+            nextUseSoon,
+            existing.id,
+            householdId,
+          ]
         );
 
-        const refreshed = db
-          .prepare('SELECT * FROM pantry_items WHERE id = ?')
-          .get(existing.id) as unknown as PantryItemRow;
-        updated.push(mapPantryRow(refreshed));
+        const refreshed = await db.queryOne<PantryItemRow>(
+          'SELECT * FROM pantry_items WHERE id = ? AND household_id = ?',
+          [existing.id, householdId]
+        );
+        if (refreshed) updated.push(mapPantryRow(refreshed));
       } else {
         const inferred = inferCategoryAndBucket(rawName);
         const category = PANTRY_CATEGORIES.includes(itemInput.category as PantryCategory)
@@ -375,31 +390,35 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
         const norm = normalizeName(rawName) || rawName.toLowerCase();
         const canonicalNorm = INDIAN_INGREDIENT_ALIASES[norm] ?? norm;
         const useSoon = status === 'out' ? 0 : Number(Boolean(itemInput.use_soon));
+        const searchName = deriveSearchName(rawName);
 
-        const info = db
-          .prepare(`
-            INSERT INTO pantry_items (
-              name, normalized_name, category, shop_bucket, status,
-              quantity_label, is_perishable, use_soon, is_masala_staple,
-              estimated_inr, default_pack
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 45, ?)
-          `)
-          .run(
+        const inserted = await db.queryOne<{ id: number }>(
+          `INSERT INTO pantry_items (
+             household_id, name, normalized_name, search_name, category, shop_bucket, status,
+             quantity_label, is_perishable, use_soon, is_masala_staple,
+             estimated_inr, default_pack
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 45, ?)
+           RETURNING id`,
+          [
+            householdId,
             rawName,
             canonicalNorm,
+            searchName,
             category,
             shopBucket,
             status,
             qtyLabel || '1 pack',
             Number(inferred.isPerishable),
             useSoon,
-            qtyLabel || '1 pack'
-          );
+            qtyLabel || '1 pack',
+          ]
+        );
 
-        const created = db
-          .prepare('SELECT * FROM pantry_items WHERE id = ?')
-          .get(Number(info.lastInsertRowid)) as unknown as PantryItemRow;
-        updated.push(mapPantryRow(created));
+        const created = await db.queryOne<PantryItemRow>(
+          'SELECT * FROM pantry_items WHERE id = ? AND household_id = ?',
+          [inserted!.id, householdId]
+        );
+        if (created) updated.push(mapPantryRow(created));
       }
     }
 
@@ -417,7 +436,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     return { updated };
   }
 
-  function addToChecklistTool(args: Record<string, unknown>) {
+  async function addToChecklistTool(args: Record<string, unknown>) {
     const rawItems = Array.isArray(args.items) ? args.items : [];
     const added = [];
 
@@ -433,14 +452,16 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
           ? entry.item_type
           : inferChecklistItemType(rawName);
       const pantryExisting =
-        itemType === 'grocery' ? findPantryRowByName(db, rawName) : undefined;
+        itemType === 'grocery'
+          ? await findPantryRowByName(db, householdId, rawName)
+          : undefined;
       const inferred = inferCategoryAndBucket(rawName);
       const shopBucket = SHOP_BUCKETS.includes(entry.shop_bucket as ShopBucket)
         ? (entry.shop_bucket as ShopBucket)
         : (pantryExisting?.shop_bucket ??
           (itemType === 'household' ? 'Supermarket' : inferred.shopBucket));
 
-      const result = addChecklistItem(db, {
+      const result = await addChecklistItem(db, householdId, {
         ingredient_name: pantryExisting?.name ?? rawName,
         item_type: itemType,
         shop_bucket: shopBucket,
@@ -471,7 +492,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     return { added };
   }
 
-  function suggestDishesTool(args: Record<string, unknown>) {
+  async function suggestDishesTool(args: Record<string, unknown>) {
     const filter =
       args.filter === 'ready' || args.filter === 'almost' || args.filter === 'all'
         ? args.filter
@@ -481,24 +502,31 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     const mealType = typeof args.mealType === 'string' ? args.mealType : undefined;
     const ingredient = typeof args.ingredient === 'string' ? args.ingredient.trim() : undefined;
 
-    let suggestions = scoreRecipes(db, {
-      filter,
-      maxMinutes,
-      cuisine,
-      mealType,
-      search: ingredient,
-    });
-
-    if (suggestions.length === 0 && ingredient) {
-      // Try matching alias
-      const alias = INDIAN_INGREDIENT_ALIASES[normalizeName(ingredient)] ?? ingredient;
-      suggestions = scoreRecipes(db, {
+    let suggestions = await scoreRecipes(
+      db,
+      {
         filter,
         maxMinutes,
         cuisine,
         mealType,
-        search: alias,
-      });
+        search: ingredient,
+      },
+      householdId
+    );
+
+    if (suggestions.length === 0 && ingredient) {
+      const alias = INDIAN_INGREDIENT_ALIASES[normalizeName(ingredient)] ?? ingredient;
+      suggestions = await scoreRecipes(
+        db,
+        {
+          filter,
+          maxMinutes,
+          cuisine,
+          mealType,
+          search: alias,
+        },
+        householdId
+      );
     }
 
     const top = suggestions.slice(0, 6).map((r) => ({
@@ -522,7 +550,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     return { suggestions: top };
   }
 
-  function swapMealPlanSlotTool(args: Record<string, unknown>) {
+  async function swapMealPlanSlotTool(args: Record<string, unknown>) {
     const rawDay = typeof args.day_of_week === 'string' ? args.day_of_week : '';
     const rawMeal = typeof args.meal_type === 'string' ? args.meal_type : '';
     const rawTitle = typeof args.recipe_title === 'string' ? args.recipe_title.trim() : '';
@@ -534,14 +562,16 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     }
 
     const recipeRow =
-      (db
-        .prepare('SELECT * FROM recipes WHERE LOWER(title) = LOWER(?) OR LOWER(slug) = LOWER(?) LIMIT 1')
-        .get(rawTitle, rawTitle) as unknown as RecipeRow | undefined) ??
-      (db
-        .prepare('SELECT * FROM recipes WHERE LOWER(title) LIKE ? LIMIT 1')
-        .get(`%${rawTitle.toLowerCase()}%`) as unknown as RecipeRow | undefined);
+      (await db.queryOne<RecipeRow>(
+        'SELECT * FROM recipes WHERE household_id = ? AND (LOWER(title) = LOWER(?) OR LOWER(slug) = LOWER(?)) LIMIT 1',
+        [householdId, rawTitle, rawTitle]
+      )) ??
+      (await db.queryOne<RecipeRow>(
+        'SELECT * FROM recipes WHERE household_id = ? AND LOWER(title) LIKE ? LIMIT 1',
+        [householdId, `%${rawTitle.toLowerCase()}%`]
+      ));
 
-    const slot = updateMealPlanSlot(db, {
+    const slot = await updateMealPlanSlot(db, householdId, {
       day_of_week: day,
       meal_type: meal,
       recipe_id: recipeRow ? recipeRow.id : null,
@@ -552,13 +582,18 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     actions.push({
       tool: 'swap_meal_plan_slot',
       summary: `Updated ${day} ${meal} to ${recipeRow ? recipeRow.title : rawTitle}`,
-      data: { day_of_week: day, meal_type: meal, recipe_id: slot.recipe_id, title: recipeRow?.title ?? rawTitle },
+      data: {
+        day_of_week: day,
+        meal_type: meal,
+        recipe_id: slot.recipe_id,
+        title: recipeRow?.title ?? rawTitle,
+      },
     });
 
     return { slot };
   }
 
-  function createCustomRecipeTool(args: Record<string, unknown>) {
+  async function createCustomRecipeTool(args: Record<string, unknown>) {
     const title = typeof args.title === 'string' ? args.title.trim() : '';
     if (!title) {
       return { error: 'Recipe title is required' };
@@ -566,49 +601,64 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
 
     const baseSlug =
       normalizeName(title).replace(/\s+/g, '-') || `custom-recipe-${Date.now()}`;
-    const existingSlug = db
-      .prepare('SELECT id FROM recipes WHERE slug = ?')
-      .get(baseSlug) as { id: number } | undefined;
+    const existingSlug = await db.queryOne<{ id: number }>(
+      'SELECT id FROM recipes WHERE household_id = ? AND slug = ?',
+      [householdId, baseSlug]
+    );
     const slug = existingSlug ? `${baseSlug}-${Date.now()}` : baseSlug;
 
-    const cuisine = typeof args.cuisine === 'string' && args.cuisine.trim() ? args.cuisine.trim() : 'North Indian';
-    const mealTypes = Array.isArray(args.meal_types) && args.meal_types.length > 0
-      ? args.meal_types.map(String)
-      : ['lunch', 'dinner'];
-    const dietaryTags = Array.isArray(args.dietary_tags) && args.dietary_tags.length > 0
-      ? args.dietary_tags.map(String)
-      : ['Vegetarian'];
-    const appliances = Array.isArray(args.appliances_needed) && args.appliances_needed.length > 0
-      ? args.appliances_needed.map(String)
-      : ['Gas Stove', 'Kadai / Tawa'];
-    const prepMinutes = typeof args.prep_minutes === 'number' ? Math.max(1, Math.round(args.prep_minutes)) : 10;
-    const cookMinutes = typeof args.cook_minutes === 'number' ? Math.max(1, Math.round(args.cook_minutes)) : 15;
-    const servings = typeof args.servings === 'number' ? Math.max(1, Math.round(args.servings)) : 2;
-    const proteinGrams = typeof args.protein_grams === 'number' ? Math.max(0, Math.round(args.protein_grams)) : 12;
-    const calories = typeof args.calories === 'number' ? Math.max(50, Math.round(args.calories)) : 320;
+    const cuisine =
+      typeof args.cuisine === 'string' && args.cuisine.trim()
+        ? args.cuisine.trim()
+        : 'North Indian';
+    const mealTypes =
+      Array.isArray(args.meal_types) && args.meal_types.length > 0
+        ? args.meal_types.map(String)
+        : ['lunch', 'dinner'];
+    const dietaryTags =
+      Array.isArray(args.dietary_tags) && args.dietary_tags.length > 0
+        ? args.dietary_tags.map(String)
+        : ['Vegetarian'];
+    const appliances =
+      Array.isArray(args.appliances_needed) && args.appliances_needed.length > 0
+        ? args.appliances_needed.map(String)
+        : ['Gas Stove', 'Kadai / Tawa'];
+    const prepMinutes =
+      typeof args.prep_minutes === 'number' ? Math.max(1, Math.round(args.prep_minutes)) : 10;
+    const cookMinutes =
+      typeof args.cook_minutes === 'number' ? Math.max(1, Math.round(args.cook_minutes)) : 15;
+    const servings =
+      typeof args.servings === 'number' ? Math.max(1, Math.round(args.servings)) : 2;
+    const proteinGrams =
+      typeof args.protein_grams === 'number' ? Math.max(0, Math.round(args.protein_grams)) : 12;
+    const calories =
+      typeof args.calories === 'number' ? Math.max(50, Math.round(args.calories)) : 320;
 
     const rawIngredients = Array.isArray(args.ingredients) ? args.ingredients : [];
-    const ingredients: RecipeIngredient[] = rawIngredients
-      .filter((i): i is Record<string, unknown> => Boolean(i && typeof i === 'object'))
-      .map((i) => {
-        const name = typeof i.name === 'string' ? i.name.trim() : 'Spice Mix';
-        const pantryRow = findPantryRowByName(db, name);
-        const inferred = inferCategoryAndBucket(name);
-        const amount = typeof i.amount === 'number' ? i.amount : 1;
-        const unit = typeof i.unit === 'string' && i.unit.trim() ? i.unit.trim() : 'unit';
-        return {
-          name: pantryRow?.name ?? name,
-          normalizedName: pantryRow?.normalized_name ?? (INDIAN_INGREDIENT_ALIASES[normalizeName(name)] ?? normalizeName(name)),
-          amount,
-          unit,
-          metricAmount: amount * 100,
-          metricUnit: 'g',
-          category: pantryRow?.category ?? inferred.category,
-          shopBucket: pantryRow?.shop_bucket ?? inferred.shopBucket,
-          packSize: pantryRow?.default_pack ?? '1 pack',
-          estimatedInr: pantryRow?.estimated_inr ?? 40,
-        };
+    const ingredients: RecipeIngredient[] = [];
+    for (const i of rawIngredients) {
+      if (!i || typeof i !== 'object') continue;
+      const item = i as Record<string, unknown>;
+      const name = typeof item.name === 'string' ? item.name.trim() : 'Spice Mix';
+      const pantryRow = await findPantryRowByName(db, householdId, name);
+      const inferred = inferCategoryAndBucket(name);
+      const amount = typeof item.amount === 'number' ? item.amount : 1;
+      const unit = typeof item.unit === 'string' && item.unit.trim() ? item.unit.trim() : 'unit';
+      ingredients.push({
+        name: pantryRow?.name ?? name,
+        normalizedName:
+          pantryRow?.normalized_name ??
+          (INDIAN_INGREDIENT_ALIASES[normalizeName(name)] ?? normalizeName(name)),
+        amount,
+        unit,
+        metricAmount: amount * 100,
+        metricUnit: 'g',
+        category: pantryRow?.category ?? inferred.category,
+        shopBucket: pantryRow?.shop_bucket ?? inferred.shopBucket,
+        packSize: pantryRow?.default_pack ?? '1 pack',
+        estimatedInr: pantryRow?.estimated_inr ?? 40,
       });
+    }
 
     const rawSteps = Array.isArray(args.steps) ? args.steps : [];
     const steps: RecipeStep[] = rawSteps
@@ -622,15 +672,15 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
 
     const prepTasks: RecipePrepTask[] = [];
 
-    const info = db
-      .prepare(`
-        INSERT INTO recipes (
-          slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
-          prep_minutes, cook_minutes, servings, protein_grams, calories,
-          ingredients_json, steps_json, prep_tasks_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
+    const inserted = await db.queryOne<{ id: number }>(
+      `INSERT INTO recipes (
+         household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
+         prep_minutes, cook_minutes, servings, protein_grams, calories,
+         ingredients_json, steps_json, prep_tasks_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       RETURNING id`,
+      [
+        householdId,
         slug,
         title,
         cuisine,
@@ -644,13 +694,15 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
         calories,
         JSON.stringify(ingredients),
         JSON.stringify(steps),
-        JSON.stringify(prepTasks)
-      );
+        JSON.stringify(prepTasks),
+      ]
+    );
 
-    const createdRow = db
-      .prepare('SELECT * FROM recipes WHERE id = ?')
-      .get(Number(info.lastInsertRowid)) as unknown as RecipeRow;
-    const recipe = mapRecipeRow(createdRow);
+    const createdRow = await db.queryOne<RecipeRow>(
+      'SELECT * FROM recipes WHERE id = ? AND household_id = ?',
+      [inserted!.id, householdId]
+    );
+    const recipe = mapRecipeRow(createdRow!);
 
     mutated.recipes = true;
     actions.push({
@@ -662,16 +714,16 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     return { recipe };
   }
 
-  function stockMasalaDabbaTool() {
+  async function stockMasalaDabbaTool() {
     let updatedCount = 0;
-    const updateToPlenty = db.prepare(`
-      UPDATE pantry_items
-      SET status = 'plenty', is_masala_staple = 1, use_soon = 0, updated_at = datetime('now')
-      WHERE normalized_name = ? AND status != 'plenty'
-    `);
     for (const staple of MASALA_DABBA_STAPLES) {
-      const res = updateToPlenty.run(staple.normalized_name);
-      updatedCount += Number(res.changes);
+      const res = await db.run(
+        `UPDATE pantry_items
+         SET status = 'plenty', is_masala_staple = 1, use_soon = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE household_id = ? AND normalized_name = ? AND status != 'plenty'`,
+        [householdId, staple.normalized_name]
+      );
+      updatedCount += res.changes;
     }
     mutated.pantry = true;
     actions.push({
@@ -682,7 +734,7 @@ export function createToolExecutionContext(db: DatabaseSync): ToolContext {
     return { updatedCount };
   }
 
-  function executeTool(name: string, args: Record<string, unknown>): unknown {
+  async function executeTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     switch (name) {
       case 'get_kitchen_snapshot':
         return getKitchenSnapshot();

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowLeftRight,
   Check,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Unlock,
   X,
 } from 'lucide-react';
@@ -79,6 +81,17 @@ interface MealPlanPageProps {
     mealTypes?: MealType[];
   }) => Promise<void>;
   onUpdateSlot: (input: UpdateMealPlanSlotInput) => Promise<void>;
+  onAddSlotDish: (input: {
+    day_of_week: DayOfWeek;
+    meal_type: MealType;
+    recipe_id?: number | null;
+    custom_title?: string | null;
+  }) => Promise<void>;
+  onUpdateDish: (
+    dishId: number,
+    patch: { recipe_id?: number | null; custom_title?: string | null; is_cooked?: boolean },
+  ) => Promise<void>;
+  onRemoveDish: (dishId: number) => Promise<void>;
   onRetry: () => void;
 }
 
@@ -103,6 +116,9 @@ export function MealPlanPage({
   onOpenWizard,
   onRegenerateWeek,
   onUpdateSlot,
+  onAddSlotDish,
+  onUpdateDish,
+  onRemoveDish,
   onRetry,
 }: MealPlanPageProps) {
   const [regenerating, setRegenerating] = useState(false);
@@ -118,12 +134,26 @@ export function MealPlanPage({
   const [respectLocked, setRespectLocked] = useState(true);
   const regenMenuRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!regenMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setRegenMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [regenMenuOpen]);
+
   const [busySlotKey, setBusySlotKey] = useState<string | null>(null);
   const [swapTarget, setSwapTarget] = useState<{
     day: DayOfWeek;
     mealType: MealType;
+    mode: 'add' | 'replace';
+    dishId?: number;
   } | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerRoleFilter, setPickerRoleFilter] = useState<'all' | 'main' | 'side'>('all');
   const [customNote, setCustomNote] = useState('');
   const todayDay = getTodayDayOfWeek();
   const [viewMode, setViewMode] = useState<'day' | 'week'>('day');
@@ -148,6 +178,9 @@ export function MealPlanPage({
     const q = pickerSearch.trim().toLowerCase();
     return allRecipes
       .filter((recipe) => {
+        if (pickerRoleFilter !== 'all' && (recipe.dish_role ?? 'main') !== pickerRoleFilter) {
+          return false;
+        }
         if (!q) return true;
         return (
           recipe.title.toLowerCase().includes(q) ||
@@ -160,11 +193,14 @@ export function MealPlanPage({
         if (aMatchesMeal !== bMatchesMeal) return bMatchesMeal - aMatchesMeal;
         return b.matchPercent - a.matchPercent;
       });
-  }, [allRecipes, swapTarget, pickerSearch]);
+  }, [allRecipes, swapTarget, pickerSearch, pickerRoleFilter]);
 
   const plannedDishCount = useMemo(
     () =>
-      slots.filter((s) => s.recipe_id !== null || Boolean(s.custom_title)).length,
+      slots.reduce((acc, s) => {
+        if (s.dishes && s.dishes.length > 0) return acc + s.dishes.length;
+        return acc + (s.recipe_id !== null || Boolean(s.custom_title) ? 1 : 0);
+      }, 0),
     [slots],
   );
 
@@ -173,17 +209,27 @@ export function MealPlanPage({
   const weekBudgetGap = useMemo(() => {
     const missingMap = new Map<string, number>();
     for (const slot of slots) {
-      if (!slot.recipe) continue;
-      for (const ing of slot.recipe.missingIngredients) {
-        if (ing.optional) continue;
-        if (!missingMap.has(ing.normalizedName)) {
-          missingMap.set(ing.normalizedName, ing.estimatedInr || 40);
+      const recipesToCheck =
+        slot.dishes && slot.dishes.length > 0
+          ? slot.dishes
+              .map((d) => d.recipe)
+              .filter((r): r is RecipeSuggestion => Boolean(r))
+          : slot.recipe
+            ? [slot.recipe]
+            : [];
+
+      for (const rec of recipesToCheck) {
+        for (const ing of rec.missingIngredients) {
+          if (ing.optional) continue;
+          if (!missingMap.has(ing.normalizedName)) {
+            missingMap.set(ing.normalizedName, ing.estimatedInr || 40);
+          }
         }
-      }
-      for (const ing of slot.recipe.lowIngredients) {
-        if (ing.optional) continue;
-        if (!missingMap.has(ing.normalizedName)) {
-          missingMap.set(ing.normalizedName, ing.estimatedInr || 40);
+        for (const ing of rec.lowIngredients) {
+          if (ing.optional) continue;
+          if (!missingMap.has(ing.normalizedName)) {
+            missingMap.set(ing.normalizedName, ing.estimatedInr || 40);
+          }
         }
       }
     }
@@ -268,16 +314,71 @@ export function MealPlanPage({
     const key = `${swapTarget.day}:${swapTarget.mealType}`;
     setBusySlotKey(key);
     try {
-      await onUpdateSlot({
-        day_of_week: swapTarget.day,
-        meal_type: swapTarget.mealType,
-        recipe_id: recipeId,
-        custom_title: customTitle ?? null,
-        ...(isLocked !== undefined ? { is_locked: isLocked } : {}),
-      });
+      if (swapTarget.mode === 'add') {
+        await onAddSlotDish({
+          day_of_week: swapTarget.day,
+          meal_type: swapTarget.mealType,
+          recipe_id: recipeId,
+          custom_title: customTitle ?? null,
+        });
+      } else if (swapTarget.dishId && (recipeId !== null || customTitle)) {
+        await onUpdateDish(swapTarget.dishId, {
+          recipe_id: recipeId,
+          custom_title: customTitle ?? null,
+        });
+      } else {
+        await onUpdateSlot({
+          day_of_week: swapTarget.day,
+          meal_type: swapTarget.mealType,
+          recipe_id: recipeId,
+          custom_title: customTitle ?? null,
+          ...(isLocked !== undefined ? { is_locked: isLocked } : {}),
+        });
+      }
       setSwapTarget(null);
       setPickerSearch('');
       setCustomNote('');
+    } finally {
+      setBusySlotKey(null);
+    }
+  }
+
+  async function handleToggleDishCooked(
+    slot: MealPlanSlotWithRecipe,
+    dishId: number,
+    currentlyCooked: boolean,
+  ) {
+    const key = `${slot.day_of_week}:${slot.meal_type}`;
+    setBusySlotKey(key);
+    try {
+      if (dishId > 0) {
+        await onUpdateDish(dishId, { is_cooked: !currentlyCooked });
+      } else {
+        await handleToggleCooked(slot);
+      }
+    } finally {
+      setBusySlotKey(null);
+    }
+  }
+
+  async function handleRemoveSlotDish(
+    slot: MealPlanSlotWithRecipe,
+    dishId: number,
+  ) {
+    const key = `${slot.day_of_week}:${slot.meal_type}`;
+    setBusySlotKey(key);
+    try {
+      if (dishId > 0) {
+        await onRemoveDish(dishId);
+      } else {
+        await onUpdateSlot({
+          day_of_week: slot.day_of_week,
+          meal_type: slot.meal_type,
+          recipe_id: null,
+          custom_title: null,
+          is_locked: false,
+        });
+      }
     } finally {
       setBusySlotKey(null);
     }
@@ -303,7 +404,7 @@ export function MealPlanPage({
           <button
             type="button"
             onClick={onOpenWizard}
-            className="h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 sm:h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>Preferences</span>
@@ -314,7 +415,7 @@ export function MealPlanPage({
               type="button"
               onClick={() => setRegenMenuOpen((prev) => !prev)}
               disabled={regenerating}
-              className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              className="h-10 sm:h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
             >
               <Sparkles className="w-4 h-4" strokeWidth={1.75} />
               <span>{regenerating ? 'Generating…' : 'Regenerate'}</span>
@@ -327,7 +428,7 @@ export function MealPlanPage({
             </button>
 
             {regenMenuOpen && (
-              <div className="absolute right-0 z-40 mt-2 w-[310px] sm:w-[340px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_12px_32px_rgba(28,26,23,0.12)] p-4 space-y-4">
+              <div className="fixed inset-x-4 sm:inset-x-auto sm:absolute sm:right-0 z-40 mt-2 sm:w-[340px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_12px_32px_rgba(28,26,23,0.12)] p-4 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-display font-semibold text-[15px] text-[#1C1A17]">
                     Regenerate Options
@@ -548,9 +649,9 @@ export function MealPlanPage({
       )}
 
       {/* Day Switcher + Whole Week Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div
-          className={`flex flex-wrap items-center gap-1 ${
+          className={`grid grid-cols-7 gap-1 sm:flex sm:flex-wrap sm:items-center ${
             viewMode === 'week' ? 'opacity-50 pointer-events-none' : ''
           }`}
           role="group"
@@ -568,7 +669,7 @@ export function MealPlanPage({
                   setViewMode('day');
                 }}
                 aria-pressed={active}
-                className={`h-8 px-3 rounded-full text-[12px] font-medium border transition-colors inline-flex items-center gap-1.5 ${
+                className={`h-9 sm:h-8 px-1.5 sm:px-3 rounded-lg sm:rounded-full text-[12px] font-medium border transition-colors inline-flex items-center justify-center gap-1 ${
                   active
                     ? 'bg-[#1C1A17] text-[#FAF7F2] border-[#1C1A17]'
                     : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4] hover:text-[#1C1A17]'
@@ -578,7 +679,7 @@ export function MealPlanPage({
                 {isToday && (
                   <span
                     title="Today"
-                    className={`w-1.5 h-1.5 rounded-full ${
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       active ? 'bg-[#C4E88B]' : 'bg-[#4D7C0F]'
                     }`}
                   />
@@ -589,7 +690,7 @@ export function MealPlanPage({
         </div>
 
         <div
-          className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
+          className="inline-flex self-start sm:self-auto rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
           role="group"
           aria-label="Plan view mode"
         >
@@ -597,7 +698,7 @@ export function MealPlanPage({
             type="button"
             onClick={() => setViewMode('day')}
             aria-pressed={viewMode === 'day'}
-            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+            className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
               viewMode === 'day'
                 ? 'bg-[#4D7C0F] text-[#FAF7F2]'
                 : 'text-[#575148] hover:text-[#1C1A17]'
@@ -609,7 +710,7 @@ export function MealPlanPage({
             type="button"
             onClick={() => setViewMode('week')}
             aria-pressed={viewMode === 'week'}
-            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+            className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
               viewMode === 'week'
                 ? 'bg-[#4D7C0F] text-[#FAF7F2]'
                 : 'text-[#575148] hover:text-[#1C1A17]'
@@ -642,7 +743,7 @@ export function MealPlanPage({
               }`}
             >
               {/* Day Label Cell */}
-              <div className="px-4 py-3.5 flex lg:flex-col items-center lg:items-start justify-between lg:justify-start gap-1.5">
+              <div className="px-4 py-3.5 bg-[#F2ECE1] flex lg:flex-col items-center lg:items-start justify-between lg:justify-start gap-1.5">
                 <span className="font-display font-semibold text-[17px] text-[#1C1A17]">
                   {day}
                 </span>
@@ -650,7 +751,7 @@ export function MealPlanPage({
                   className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
                     isCookingDay
                       ? 'bg-[#ECFCCB] text-[#365314] border-[#C4E88B]'
-                      : 'bg-[#F2ECE1] text-[#575148] border-[#E4DDD0]'
+                      : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0]'
                   }`}
                 >
                   {isCookingDay ? 'Cooking day' : 'Rest / Flex'}
@@ -668,147 +769,230 @@ export function MealPlanPage({
                   is_locked: false,
                   is_cooked: false,
                   recipe: null,
+                  dishes: [],
                 };
                 const key = `${day}:${col.key}`;
                 const isBusy = busySlotKey === key;
-                const recipe = slot.recipe;
-                const title = recipe?.title ?? slot.custom_title;
+                const dishes =
+                  slot.dishes && slot.dishes.length > 0
+                    ? slot.dishes
+                    : slot.recipe_id !== null || slot.custom_title
+                      ? [
+                          {
+                            id: 0,
+                            slot_id: slot.id,
+                            recipe_id: slot.recipe_id,
+                            custom_title: slot.custom_title,
+                            is_cooked: slot.is_cooked,
+                            position: 0,
+                            recipe: slot.recipe,
+                          },
+                        ]
+                      : [];
 
                 const matchesSearch =
                   !normalizedSearch ||
-                  (title && title.toLowerCase().includes(normalizedSearch));
+                  dishes.some((d) => {
+                    const t = d.recipe?.title ?? d.custom_title;
+                    return t && t.toLowerCase().includes(normalizedSearch);
+                  });
 
                 return (
                   <div
                     key={col.key}
-                    className={`p-3.5 flex flex-col justify-between gap-2.5 transition-opacity ${
+                    className={`p-3.5 flex flex-col justify-between gap-2 transition-opacity ${
                       matchesSearch ? '' : 'opacity-40'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 lg:hidden">
-                      <span className="text-[11px] font-semibold text-[#7A7267]">
-                        {col.label}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="lg:hidden text-[11px] font-semibold text-[#7A7267]">
+                          {col.label}
+                        </span>
+                        {dishes.length > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#F2ECE1] text-[10px] font-mono-data font-semibold text-[#575148]">
+                            {dishes.length} dishes
+                          </span>
+                        )}
+                      </div>
+
+                      {dishes.length > 0 && (
+                        <div className="flex items-center gap-1 ml-auto">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleLock(slot)}
+                            aria-pressed={slot.is_locked}
+                            title={slot.is_locked ? 'Unlock meal' : 'Lock meal'}
+                            className={`h-8 sm:h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                              slot.is_locked
+                                ? 'bg-[#F2ECE1] border-[#1C1A17] text-[#1C1A17]'
+                                : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:text-[#1C1A17]'
+                            }`}
+                          >
+                            {slot.is_locked ? (
+                              <Lock className="w-3 h-3" strokeWidth={1.75} />
+                            ) : (
+                              <Unlock className="w-3 h-3" strokeWidth={1.75} />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              setSwapTarget({
+                                day,
+                                mealType: col.key,
+                                mode: 'add',
+                              })
+                            }
+                            title="Add another dish to this meal"
+                            className="h-8 sm:h-7 px-2 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[11px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3 h-3 text-[#4D7C0F]" strokeWidth={2} />
+                            <span>Add Dish</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    {!title ? (
+                    {dishes.length === 0 ? (
                       <div className="flex-1 flex items-center justify-between gap-2 py-1">
                         <span className="text-[13px] text-[#7A7267]">
                           {isCookingDay ? 'Open slot' : 'Rest / Leftovers'}
                         </span>
                         <button
                           type="button"
-                          onClick={() => setSwapTarget({ day, mealType: col.key })}
-                          className="h-8 px-2.5 rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[12px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                          onClick={() =>
+                            setSwapTarget({
+                              day,
+                              mealType: col.key,
+                              mode: 'add',
+                            })
+                          }
+                          className="h-9 sm:h-8 px-2.5 rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[12px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
                           <span>Add Dish</span>
                         </button>
                       </div>
                     ) : (
-                      <>
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-2">
-                            {recipe ? (
-                              <button
-                                type="button"
-                                onClick={() => onSelectRecipe(recipe)}
-                                className={`text-left font-medium text-[14px] leading-snug hover:text-[#4D7C0F] transition-colors ${
-                                  slot.is_cooked
-                                    ? 'line-through text-[#7A7267]'
-                                    : 'text-[#1C1A17]'
-                                }`}
-                              >
-                                {recipe.title}
-                              </button>
-                            ) : (
-                              <span
-                                className={`font-medium text-[14px] leading-snug ${
-                                  slot.is_cooked
-                                    ? 'line-through text-[#7A7267]'
-                                    : 'text-[#1C1A17]'
-                                }`}
-                              >
-                                {slot.custom_title}
-                              </span>
-                            )}
-                          </div>
-
-                          {recipe && (
-                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-mono-data text-[#575148]">
-                                <Clock className="w-3 h-3" strokeWidth={1.75} />
-                                {recipe.prep_minutes + recipe.cook_minutes}m
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded font-medium border ${
-                                  recipe.canCookNow ||
-                                  recipe.missingIngredients.length === 0
-                                    ? 'bg-[#ECFCCB] text-[#365314] border-[#C4E88B]'
-                                    : 'bg-[#FEF3C7] text-[#92400E] border-[#F5D07A]'
-                                }`}
-                              >
-                                {recipe.canCookNow ||
-                                recipe.missingIngredients.length === 0
-                                  ? 'In Pantry'
-                                  : `Missing ${recipe.missingIngredients.length}`}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Slot Controls */}
-                        <div className="flex items-center justify-between gap-1.5 pt-1">
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                setSwapTarget({ day, mealType: col.key })
-                              }
-                              title="Swap dish"
-                              className="h-7 px-2 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] text-[11px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                      <div className="space-y-2">
+                        {dishes.map((dish, dishIdx) => {
+                          const dRecipe = dish.recipe;
+                          const dTitle = dRecipe?.title ?? dish.custom_title ?? 'Dish';
+                          return (
+                            <div
+                              key={dish.id > 0 ? dish.id : `legacy-${dishIdx}`}
+                              className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2]/80 p-3 space-y-2 shadow-[0_1px_2px_rgba(28,26,23,0.03)]"
                             >
-                              <ArrowLeftRight className="w-3 h-3" strokeWidth={1.75} />
-                              <span>Swap</span>
-                            </button>
+                              <div className="flex items-start justify-between gap-2">
+                                {dRecipe ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectRecipe(dRecipe)}
+                                    className={`text-left font-medium text-[14px] leading-snug hover:text-[#4D7C0F] transition-colors ${
+                                      dish.is_cooked
+                                        ? 'line-through text-[#7A7267]'
+                                        : 'text-[#1C1A17]'
+                                    }`}
+                                  >
+                                    {dTitle}
+                                  </button>
+                                ) : (
+                                  <span
+                                    className={`font-medium text-[14px] leading-snug ${
+                                      dish.is_cooked
+                                        ? 'line-through text-[#7A7267]'
+                                        : 'text-[#1C1A17]'
+                                    }`}
+                                  >
+                                    {dTitle}
+                                  </span>
+                                )}
+                              </div>
 
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleToggleLock(slot)}
-                              aria-pressed={slot.is_locked}
-                              title={slot.is_locked ? 'Unlock slot' : 'Lock slot'}
-                              className={`h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
-                                slot.is_locked
-                                  ? 'bg-[#F2ECE1] border-[#1C1A17] text-[#1C1A17]'
-                                  : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:text-[#1C1A17]'
-                              }`}
-                            >
-                              {slot.is_locked ? (
-                                <Lock className="w-3 h-3" strokeWidth={1.75} />
-                              ) : (
-                                <Unlock className="w-3 h-3" strokeWidth={1.75} />
+                              {dRecipe && (
+                                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                  {dRecipe.dish_role === 'side' && (
+                                    <span className="px-1.5 py-0.5 rounded font-medium bg-[#F2ECE1] text-[#575148] border border-[#E4DDD0]">
+                                      Side
+                                    </span>
+                                  )}
+                                  <span className="inline-flex items-center gap-1 font-mono-data text-[#575148]">
+                                    <Clock className="w-3 h-3" strokeWidth={1.75} />
+                                    {dRecipe.prep_minutes + dRecipe.cook_minutes}m
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded font-medium border ${
+                                      dRecipe.canCookNow ||
+                                      dRecipe.missingIngredients.length === 0
+                                        ? 'bg-[#ECFCCB] text-[#365314] border-[#C4E88B]'
+                                        : 'bg-[#FEF3C7] text-[#92400E] border-[#F5D07A]'
+                                    }`}
+                                  >
+                                    {dRecipe.canCookNow ||
+                                    dRecipe.missingIngredients.length === 0
+                                      ? 'In Pantry'
+                                      : `Missing ${dRecipe.missingIngredients.length}`}
+                                  </span>
+                                </div>
                               )}
-                            </button>
-                          </div>
 
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleToggleCooked(slot)}
-                            aria-pressed={slot.is_cooked}
-                            className={`h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
-                              slot.is_cooked
-                                ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
-                                : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:border-[#4D7C0F] hover:text-[#4D7C0F]'
-                            }`}
-                          >
-                            <Check className="w-3 h-3" strokeWidth={2} />
-                            <span>{slot.is_cooked ? 'Cooked' : 'Mark Cooked'}</span>
-                          </button>
-                        </div>
-                      </>
+                              <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      setSwapTarget({
+                                        day,
+                                        mealType: col.key,
+                                        mode: 'replace',
+                                        dishId: dish.id > 0 ? dish.id : undefined,
+                                      })
+                                    }
+                                    title="Swap dish"
+                                    className="h-8 sm:h-7 px-2 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] text-[11px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                                  >
+                                    <ArrowLeftRight className="w-3 h-3" strokeWidth={1.75} />
+                                    <span>Swap</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleRemoveSlotDish(slot, dish.id)}
+                                    aria-label={`Remove ${dTitle}`}
+                                    title="Remove dish"
+                                    className="h-8 sm:h-7 w-8 sm:w-7 rounded border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleToggleDishCooked(slot, dish.id, dish.is_cooked)
+                                  }
+                                  aria-pressed={dish.is_cooked}
+                                  className={`h-8 sm:h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                    dish.is_cooked
+                                      ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
+                                      : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:border-[#4D7C0F] hover:text-[#4D7C0F]'
+                                  }`}
+                                >
+                                  <Check className="w-3 h-3" strokeWidth={2} />
+                                  <span>{dish.is_cooked ? 'Cooked' : 'Mark Cooked'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 );
@@ -832,20 +1016,29 @@ export function MealPlanPage({
             aria-hidden="true"
           />
           <div className="relative z-10 w-full max-w-[460px] h-full bg-[#FFFFFF] border-l border-[#E4DDD0] shadow-[-8px_0_28px_rgba(28,26,23,0.08)] flex flex-col animate-drawer-in">
-            <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
-              <div>
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSwapTarget(null)}
+                  aria-label="Back from dish picker"
+                  className="sm:hidden h-10 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Back</span>
+                </button>
                 <h2
                   id="swap-picker-title"
-                  className="font-display font-semibold text-[20px] text-[#1C1A17]"
+                  className="font-display font-semibold text-[18px] sm:text-[20px] text-[#1C1A17] truncate"
                 >
-                  Pick Dish · {swapTarget.day} ({swapTarget.mealType})
+                  {swapTarget.mode === 'add' ? 'Add Dish' : 'Swap Dish'} · {swapTarget.day} ({swapTarget.mealType})
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSwapTarget(null)}
                 aria-label="Close dish picker"
-                className="w-8 h-8 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] flex items-center justify-center text-[#575148]"
+                className="hidden sm:flex w-8 h-8 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] items-center justify-center text-[#575148] shrink-0"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
@@ -865,6 +1058,29 @@ export function MealPlanPage({
                   placeholder="Search Indian dishes…"
                   className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[14px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
                 />
+              </div>
+
+              <div className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 text-[12px]">
+                {(
+                  [
+                    { key: 'all', label: 'All Dishes' },
+                    { key: 'main', label: 'Main Dishes' },
+                    { key: 'side', label: 'Sides & Chutneys' },
+                  ] as const
+                ).map((role) => (
+                  <button
+                    key={role.key}
+                    type="button"
+                    onClick={() => setPickerRoleFilter(role.key)}
+                    className={`h-8 px-2.5 rounded-md font-medium transition-colors ${
+                      pickerRoleFilter === role.key
+                        ? 'bg-[#1C1A17] text-[#FAF7F2]'
+                        : 'text-[#575148] hover:text-[#1C1A17]'
+                    }`}
+                  >
+                    {role.label}
+                  </button>
+                ))}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">

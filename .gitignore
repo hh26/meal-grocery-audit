@@ -11,6 +11,8 @@ server/data/*.db-shm
 .env.*
 !.env.example
 server/.env
+client/.env
+client/.env.*
 .impeccable/
 *.log
 *.tsbuildinfo

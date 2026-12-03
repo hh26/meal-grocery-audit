@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db/dbClient.js';
 import type { ChatAction, ChatMutatedFlags, PantryStatus } from '../types.js';
 import {
   createToolExecutionContext,
@@ -42,16 +42,17 @@ function parseIngredientList(rawText: string): Array<{ name: string; quantity_la
   });
 }
 
-export function runOfflineChatFallback(
-  db: DatabaseSync,
+export async function runOfflineChatFallback(
+  db: DbClient,
+  householdId: string,
   message: string
-): OfflineFallbackResult {
+): Promise<OfflineFallbackResult> {
   const trimmed = message.trim();
-  const ctx = createToolExecutionContext(db);
+  const ctx = createToolExecutionContext(db, householdId);
 
   // 1. Masala Dabba preset
   if (/stock(?:ed)?\s+(?:my\s+)?masala\s*dabba|masala\s*dabba\s*(?:full|preset)/i.test(trimmed)) {
-    const res = ctx.executeTool('stock_masala_dabba', {}) as { updatedCount: number };
+    const res = (await ctx.executeTool('stock_masala_dabba', {})) as { updatedCount: number };
     return {
       text: `Done! Marked all 14 core Masala Dabba staples as Plenty (${res.updatedCount} updated). Your Cook Now suggestions are refreshed.`,
       actions: ctx.actions,
@@ -68,11 +69,11 @@ export function runOfflineChatFallback(
     const meal = normalizeMealType(swapMatch[2]);
     const recipeTitle = swapMatch[3].replace(/[.!?]+$/, '').trim();
     if (day && meal && recipeTitle) {
-      const res = ctx.executeTool('swap_meal_plan_slot', {
+      const res = (await ctx.executeTool('swap_meal_plan_slot', {
         day_of_week: day,
         meal_type: meal,
         recipe_title: recipeTitle,
-      }) as { slot?: { recipe?: { title: string } | null; custom_title?: string | null } };
+      })) as { slot?: { recipe?: { title: string } | null; custom_title?: string | null } };
       const finalTitle = res.slot?.recipe?.title ?? res.slot?.custom_title ?? recipeTitle;
       return {
         text: `Updated ${day} ${meal} to **${finalTitle}** in your weekly meal plan.`,
@@ -83,8 +84,8 @@ export function runOfflineChatFallback(
   }
 
   // 3. Generate meal plan / prep / checklist sync commands
-  if (/(?:generate|build|create|refresh)\s+(?:my\s+)?(?:weekly\s+)?meal\s*plan|plan\s+my\s+week/i.test(trimmed)) {
-    const slots = generateMealPlan(db, { respectLocked: true });
+  if (/(?:generate|build|create|refresh)\s+(?:my\s+)?(?:(?:weekly|meal)\s+)?meal\s*plan|plan\s+my\s+week/i.test(trimmed)) {
+    const slots = await generateMealPlan(db, householdId, { respectLocked: true });
     const filled = slots.filter((s) => s.recipe_id !== null).length;
     ctx.mutated.mealPlan = true;
     ctx.actions.push({
@@ -99,7 +100,7 @@ export function runOfflineChatFallback(
   }
 
   if (/(?:generate|build|refresh)\s+(?:my\s+)?(?:(?:meal|batch)\s+)?prep\s*(?:tasks|plan)?/i.test(trimmed)) {
-    const tasks = generatePrepTasks(db);
+    const tasks = await generatePrepTasks(db, householdId);
     ctx.mutated.prep = true;
     ctx.actions.push({
       tool: 'generate_prep_tasks',
@@ -116,7 +117,7 @@ export function runOfflineChatFallback(
   }
 
   if (/sync\s+(?:my\s+)?(?:shopping\s+)?(?:list|checklist)/i.test(trimmed)) {
-    const res = syncChecklistFromPlanAndPantry(db);
+    const res = await syncChecklistFromPlanAndPantry(db, householdId);
     ctx.mutated.checklist = true;
     ctx.actions.push({
       tool: 'sync_checklist',
@@ -129,7 +130,7 @@ export function runOfflineChatFallback(
     };
   }
 
-  // 4. Add to checklist: "add 1L milk and bhindi to list", "+1L milk, bhindi", "need milk"
+  // 4. Add to checklist
   const checklistMatch =
     trimmed.match(
       /^(?:please\s+)?(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping\s+)?(?:list|checklist)\b/i
@@ -140,12 +141,12 @@ export function runOfflineChatFallback(
   if (checklistMatch) {
     const parsed = parseIngredientList(checklistMatch[1]);
     if (parsed.length > 0) {
-      const res = ctx.executeTool('add_to_checklist', {
+      const res = (await ctx.executeTool('add_to_checklist', {
         items: parsed.map((p) => ({
           ingredient_name: p.name,
           ...(p.quantity_label ? { pack_label: p.quantity_label } : {}),
         })),
-      }) as { added: Array<{ ingredient_name: string; pack_label: string; shop_bucket: string }> };
+      })) as { added: Array<{ ingredient_name: string; pack_label: string; shop_bucket: string }> };
 
       return {
         text: `Added to your shopping checklist: ${res.added
@@ -170,13 +171,13 @@ export function runOfflineChatFallback(
     const rawList = (outMatch?.[1] ?? lowMatch?.[1]) || '';
     const parsed = parseIngredientList(rawList);
     if (parsed.length > 0) {
-      const res = ctx.executeTool('update_pantry_items', {
+      const res = (await ctx.executeTool('update_pantry_items', {
         items: parsed.map((p) => ({
           name: p.name,
           status: targetStatus,
           ...(p.quantity_label ? { quantity_label: p.quantity_label } : {}),
         })),
-      }) as { updated: Array<{ name: string; status: string }> };
+      })) as { updated: Array<{ name: string; status: string }> };
 
       return {
         text: `Updated pantry to **${targetStatus}**: ${res.updated
@@ -188,20 +189,20 @@ export function runOfflineChatFallback(
     }
   }
 
-  // 6. Bought / Restocked pantry updates: "I bought 250g paneer, 1kg tomato and dhania"
+  // 6. Bought / Restocked pantry updates
   const boughtMatch = trimmed.match(
     /^(?:i\s+)?(?:just\s+)?(?:bought|got|restocked|purchased|picked\s+up)\s+(.+)/i
   );
   if (boughtMatch) {
     const parsed = parseIngredientList(boughtMatch[1]);
     if (parsed.length > 0) {
-      const res = ctx.executeTool('update_pantry_items', {
+      const res = (await ctx.executeTool('update_pantry_items', {
         items: parsed.map((p) => ({
           name: p.name,
           status: 'plenty',
           ...(p.quantity_label ? { quantity_label: p.quantity_label } : {}),
         })),
-      }) as { updated: Array<{ name: string; quantity_label: string }> };
+      })) as { updated: Array<{ name: string; quantity_label: string }> };
 
       return {
         text: `Restocked in your pantry as **plenty**: ${res.updated
@@ -217,7 +218,7 @@ export function runOfflineChatFallback(
   const customRecipeMatch = trimmed.match(/create\s+(?:a\s+)?recipe\s+(?:for\s+)?(.+)/i);
   if (customRecipeMatch) {
     const title = customRecipeMatch[1].replace(/[.!?]+$/, '').trim();
-    const res = ctx.executeTool('create_custom_recipe', {
+    const res = (await ctx.executeTool('create_custom_recipe', {
       title,
       cuisine: 'North Indian',
       ingredients: [
@@ -229,7 +230,7 @@ export function runOfflineChatFallback(
         { order: 1, instruction: `Prep and temper spices for ${title}.`, timerSeconds: 180, timerLabel: 'Temper spices' },
         { order: 2, instruction: `Simmer and serve ${title} hot.`, timerSeconds: 300, timerLabel: 'Simmer dish' },
       ],
-    }) as { recipe: { id: number; title: string } };
+    })) as { recipe: { id: number; title: string } };
     return {
       text: `Created custom recipe **${res.recipe.title}** and saved it to your recipe collection.`,
       actions: ctx.actions,
@@ -261,12 +262,12 @@ export function runOfflineChatFallback(
       if (firstIng) ingredientQuery = firstIng;
     }
 
-    const res = ctx.executeTool('suggest_dishes_from_pantry', {
+    const res = (await ctx.executeTool('suggest_dishes_from_pantry', {
       filter: ingredientQuery || maxMinutes || mealType ? 'all' : 'ready',
       maxMinutes,
       mealType,
       ingredient: ingredientQuery,
-    }) as {
+    })) as {
       suggestions: Array<{
         id: number;
         title: string;
@@ -283,7 +284,9 @@ export function runOfflineChatFallback(
     }
 
     if (list.length === 0) {
-      const fallbackRes = ctx.executeTool('suggest_dishes_from_pantry', { filter: 'all' }) as {
+      const fallbackRes = (await ctx.executeTool('suggest_dishes_from_pantry', {
+        filter: 'all',
+      })) as {
         suggestions: typeof list;
       };
       list = fallbackRes.suggestions;
@@ -307,7 +310,7 @@ export function runOfflineChatFallback(
   }
 
   // 9. Default snapshot response
-  const snap = ctx.executeTool('get_kitchen_snapshot', {}) as {
+  const snap = (await ctx.executeTool('get_kitchen_snapshot', {})) as {
     pantrySummary: { plenty: number; low: number; useSoon: number };
     useSoonItems: string[];
     readyRecipes: Array<{ title: string }>;

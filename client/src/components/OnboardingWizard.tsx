@@ -184,7 +184,7 @@ export function OnboardingWizard({
                 type="button"
                 onClick={onSkip}
                 disabled={submitting}
-                className="h-8 px-3 rounded-lg text-[13px] font-medium text-[#575148] hover:text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
+                className="h-10 sm:h-8 px-3 rounded-lg text-[13px] font-medium text-[#575148] hover:text-[#1C1A17] hover:bg-[#F2ECE1] transition-colors"
               >
                 Skip for now
               </button>
@@ -193,7 +193,7 @@ export function OnboardingWizard({
                 onClick={onSkip}
                 disabled={submitting}
                 aria-label="Close kitchen wizard"
-                className="w-8 h-8 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center"
+                className="w-10 h-10 sm:w-8 sm:h-8 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
