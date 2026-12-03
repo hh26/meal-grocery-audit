@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Sparkles, X } from 'lucide-react';
 import { AddRecipeModal } from './components/AddRecipeModal';
 import { AuthPage } from './components/AuthPage';
+import { ResetPasswordPage } from './components/ResetPasswordPage';
 import {
   BulkUploadModal,
   type BulkUploadMode,
@@ -125,15 +126,6 @@ function computeSummary(items: PantryItem[]): PantrySummary {
   return { total: items.length, plenty, low, out, useSoon };
 }
 
-function mapFilterToApi(
-  key: CookFilterKey,
-): { filter: 'all' | 'ready' | 'almost'; maxMinutes?: number } {
-  if (key === 'ready') return { filter: 'ready' };
-  if (key === 'almost') return { filter: 'almost' };
-  if (key === 'under20') return { filter: 'all', maxMinutes: 20 };
-  return { filter: 'all' };
-}
-
 const VALID_CATEGORIES: ReadonlySet<PantryCategory> = new Set([
   'Sabzi & Herbs',
   'Kirana & Grains',
@@ -212,6 +204,9 @@ export function App() {
   // Auth & Household state
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [passwordRecovery, setPasswordRecovery] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.location.hash.includes('type=recovery'),
+  );
   const [households, setHouseholds] = useState<HouseholdInfo[]>([]);
   const [activeHouseholdId, setActiveHouseholdIdState] = useState<string | null>(() => {
     const stored = getActiveHouseholdId();
@@ -253,7 +248,10 @@ export function App() {
       setAuthLoading(false);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+      }
       setSession(nextSession ?? null);
       setAuthLoading(false);
     });
@@ -308,21 +306,9 @@ export function App() {
   const refreshSuggestions = useCallback(async () => {
     setRecipesLoading(true);
     try {
-      const { filter, maxMinutes } = mapFilterToApi(cookFilter);
-      const res = await api.getRecipeSuggestions({
-        filter,
-        maxMinutes,
-        cuisine: cookCuisine,
-        search: activeTab === 'cook-now' ? searchQuery : undefined,
-      });
+      const res = await api.getRecipeSuggestions({ filter: 'all' });
       setSuggestions(res.suggestions);
-      if (
-        cookFilter === 'all' &&
-        cookCuisine === 'All' &&
-        (!searchQuery || activeTab !== 'cook-now')
-      ) {
-        setAllRecipes(res.suggestions);
-      }
+      setAllRecipes(res.suggestions);
       setRecipesError(null);
       setApiConnected(true);
     } catch (err) {
@@ -335,7 +321,46 @@ export function App() {
     } finally {
       setRecipesLoading(false);
     }
-  }, [cookFilter, cookCuisine, searchQuery, activeTab]);
+  }, []);
+
+  const filteredSuggestions = useMemo(() => {
+    let list = suggestions;
+    if (cookFilter === 'ready') {
+      list = list.filter((r) => r.canCookNow);
+    } else if (cookFilter === 'almost') {
+      list = list.filter(
+        (r) => !r.canCookNow && (r.missingIngredients.length <= 2 || r.matchPercent >= 70),
+      );
+    } else if (cookFilter === 'under20') {
+      list = list.filter((r) => r.prep_minutes + r.cook_minutes <= 20);
+    } else if (cookFilter === 'highProtein') {
+      list = list.filter(
+        (r) =>
+          r.protein_grams >= 15 ||
+          r.dietary_tags.some((t) => t.toLowerCase().includes('high protein')),
+      );
+    }
+
+    if (cookCuisine && cookCuisine.toLowerCase() !== 'all') {
+      const target = cookCuisine.toLowerCase();
+      list = list.filter((r) => r.cuisine.toLowerCase() === target);
+    }
+
+    if (activeTab === 'cook-now' && searchQuery.trim().length > 0) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (r) =>
+          r.title.toLowerCase().includes(q) ||
+          r.cuisine.toLowerCase().includes(q) ||
+          r.ingredients.some(
+            (ing) =>
+              ing.name.toLowerCase().includes(q) ||
+              ing.normalizedName.toLowerCase().includes(q),
+          ),
+      );
+    }
+    return list;
+  }, [suggestions, cookFilter, cookCuisine, searchQuery, activeTab]);
 
   const refreshProfile = useCallback(async () => {
     try {
@@ -1051,6 +1076,10 @@ export function App() {
     return <AuthPage />;
   }
 
+  if (isSupabaseConfigured && session && passwordRecovery) {
+    return <ResetPasswordPage onComplete={() => setPasswordRecovery(false)} />;
+  }
+
   return (
     <LayoutShell
       activeTab={activeTab}
@@ -1133,7 +1162,7 @@ export function App() {
 
       {activeTab === 'cook-now' && (
         <CookNowPage
-          suggestions={suggestions}
+          suggestions={filteredSuggestions}
           pantryItems={pantryItems}
           summary={summary}
           loading={recipesLoading}

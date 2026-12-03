@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 const googleAuthEnabled = import.meta.env.VITE_ENABLE_GOOGLE_AUTH === 'true';
 
 export function AuthPage() {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -26,15 +26,23 @@ export function AuthPage() {
           password,
         });
         if (signInErr) throw signInErr;
-      } else {
+      } else if (mode === 'signup') {
         const { data, error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
+          options: { emailRedirectTo: window.location.origin },
         });
         if (signUpErr) throw signUpErr;
         if (!data.session) {
           setInfo('Check your email for a confirmation link to finish creating your account.');
         }
+      } else {
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          { redirectTo: window.location.origin },
+        );
+        if (resetErr) throw resetErr;
+        setInfo('Password reset link sent! Check your email inbox.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
@@ -139,21 +147,38 @@ export function AuthPage() {
             </div>
           </label>
 
-          <label className="block space-y-1.5">
-            <span className="text-[12.5px] font-medium text-[#575148]">Password</span>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
-                className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] text-[14px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-              />
-            </div>
-          </label>
+          {mode !== 'forgot' && (
+            <label className="block space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[12.5px] font-medium text-[#575148]">Password</span>
+                {mode === 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot');
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    className="text-[12px] font-medium text-[#4D7C0F] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] text-[14px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                />
+              </div>
+            </label>
+          )}
 
           <button
             type="submit"
@@ -164,8 +189,24 @@ export function AuthPage() {
               ? 'Please wait…'
               : mode === 'signin'
                 ? 'Sign In to My Kitchen'
-                : 'Create Kitchen Account'}
+                : mode === 'signup'
+                  ? 'Create Kitchen Account'
+                  : 'Send Reset Link'}
           </button>
+
+          {mode === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setError(null);
+                setInfo(null);
+              }}
+              className="w-full text-center text-[12.5px] font-medium text-[#575148] hover:text-[#1C1A17]"
+            >
+              Back to Sign In
+            </button>
+          )}
         </form>
 
         {googleAuthEnabled && (
