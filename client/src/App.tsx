@@ -955,6 +955,7 @@ export function App() {
     setActiveHouseholdId(res.household.id);
     setActiveHouseholdIdState(res.household.id);
     await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+    setHouseholdModalOpen(false);
   }
 
   async function handleJoinHousehold(inviteCode: string) {
@@ -962,6 +963,7 @@ export function App() {
     setActiveHouseholdId(res.household.id);
     setActiveHouseholdIdState(res.household.id);
     await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+    setHouseholdModalOpen(false);
   }
 
   async function handleRotateInvite(id: string) {

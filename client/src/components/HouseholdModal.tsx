@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Copy, Home, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { Check, Copy, Home, Loader2, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import type { HouseholdInfo } from '../lib/api';
 
 interface HouseholdModalProps {
@@ -28,25 +28,28 @@ export function HouseholdModal({
   const [newName, setNewName] = useState('');
   const [inviteInput, setInviteInput] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<
+    'switch' | 'create' | 'join' | 'rotate' | 'delete' | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
 
+  const busy = busyAction !== null;
   const active = households.find((h) => h.id === activeHouseholdId) ?? households[0];
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!newName.trim()) return;
     setError(null);
-    setBusy(true);
+    setBusyAction('create');
     try {
       await onCreateHousehold(newName.trim());
       setNewName('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create household');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -54,14 +57,14 @@ export function HouseholdModal({
     e.preventDefault();
     if (!inviteInput.trim()) return;
     setError(null);
-    setBusy(true);
+    setBusyAction('join');
     try {
       await onJoinHousehold(inviteInput.trim());
       setInviteInput('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid invite code');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -106,6 +109,23 @@ export function HouseholdModal({
         </div>
 
         <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+          {busyAction && (
+            <div className="rounded-xl bg-[#ECFCCB] border border-[#BEF264] px-3.5 py-2.5 text-[13px] font-medium text-[#365314] flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>
+                {busyAction === 'create'
+                  ? 'Creating and seeding your new kitchen…'
+                  : busyAction === 'switch'
+                    ? 'Switching household and loading your kitchen…'
+                    : busyAction === 'join'
+                      ? 'Joining household…'
+                      : busyAction === 'delete'
+                        ? 'Deleting household…'
+                        : 'Updating invite code…'}
+              </span>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] px-3.5 py-2 text-[13px] text-[#991B1B]">
               {error}
@@ -181,7 +201,17 @@ export function HouseholdModal({
                       <button
                         type="button"
                         disabled={busy || isCurrent}
-                        onClick={() => void onSwitchHousehold(h.id)}
+                        onClick={async () => {
+                          setError(null);
+                          setBusyAction('switch');
+                          try {
+                            await onSwitchHousehold(h.id);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Failed to switch household');
+                          } finally {
+                            setBusyAction(null);
+                          }
+                        }}
                         className={`flex-1 flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
                           isCurrent
                             ? 'bg-[#ECFCCB] border-[#A3E635] text-[#365314]'
@@ -202,13 +232,13 @@ export function HouseholdModal({
                           disabled={busy}
                           onClick={async () => {
                             setError(null);
-                            setBusy(true);
+                            setBusyAction('delete');
                             try {
                               await onDeleteHousehold(h.id);
                             } catch (err) {
                               setError(err instanceof Error ? err.message : 'Failed to delete household');
                             } finally {
-                              setBusy(false);
+                              setBusyAction(null);
                             }
                           }}
                           aria-label={`Delete ${h.name}`}
@@ -240,9 +270,10 @@ export function HouseholdModal({
               <button
                 type="submit"
                 disabled={busy || !inviteInput.trim()}
-                className="h-9 px-4 rounded-xl bg-[#4D7C0F] hover:bg-[#3F660C] text-[#FFFFFF] text-[13px] font-semibold disabled:opacity-50"
+                className="h-9 px-4 rounded-xl bg-[#4D7C0F] hover:bg-[#3F660C] text-[#FFFFFF] text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
-                Join
+                {busyAction === 'join' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{busyAction === 'join' ? 'Joining…' : 'Join'}</span>
               </button>
             </div>
           </form>
@@ -262,10 +293,14 @@ export function HouseholdModal({
               <button
                 type="submit"
                 disabled={busy || !newName.trim()}
-                className="h-9 px-4 rounded-xl bg-[#1C1A17] hover:bg-[#33302A] text-[#FFFFFF] text-[13px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                className="h-9 px-4 rounded-xl bg-[#1C1A17] hover:bg-[#33302A] text-[#FFFFFF] text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create</span>
+                {busyAction === 'create' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                <span>{busyAction === 'create' ? 'Creating…' : 'Create'}</span>
               </button>
             </div>
           </form>
