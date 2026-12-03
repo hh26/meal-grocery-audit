@@ -44,6 +44,10 @@ const toggleAllSchema = z.object({
   item_type: z.enum(CHECKLIST_ITEM_TYPES).optional(),
 });
 
+const bulkDeleteChecklistSchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1).max(500),
+});
+
 export function createChecklistRouter(db: DbClient): Router {
   const router = Router();
 
@@ -86,6 +90,25 @@ export function createChecklistRouter(db: DbClient): Router {
       }
       const result = await toggleAllChecklistItems(db, householdId, parsed.data);
       res.json(result);
+    })
+  );
+
+  router.post(
+    '/bulk-delete',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const parsed = bulkDeleteChecklistSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid bulk delete payload', details: parsed.error.flatten() });
+        return;
+      }
+      const uniqueIds = Array.from(new Set(parsed.data.ids));
+      const placeholders = uniqueIds.map(() => '?').join(',');
+      const result = await db.run(
+        `DELETE FROM shopping_checklist WHERE household_id = ? AND id IN (${placeholders})`,
+        [householdId, ...uniqueIds],
+      );
+      res.json({ deletedCount: result.changes });
     })
   );
 

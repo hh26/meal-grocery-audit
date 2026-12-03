@@ -42,16 +42,12 @@ describe('OneStopMealPrep — Security, Households & Bulk Delete', () => {
       .expect(200);
     const householdAId = householdsA.body.activeHouseholdId as string;
 
-    // User B gets auto-seeded with common Indian pantry & recipes, and does NOT see User A's item
+    // User B starts with an empty pantry (chosen in Setup Wizard) and auto-seeded recipes
     const pantryB = await request(instance.app)
       .get('/api/pantry')
       .set('x-test-user-id', 'user-b')
       .expect(200);
-    assert.ok(pantryB.body.items.length >= 60, 'User B should be auto-seeded with common pantry');
-    assert.equal(
-      pantryB.body.items.some((i: { name: string }) => i.name === 'User A Secret Mango'),
-      false
-    );
+    assert.equal(pantryB.body.items.length, 0, 'New user household should start with an empty pantry');
 
     const recipesB = await request(instance.app)
       .get('/api/recipes/suggestions')

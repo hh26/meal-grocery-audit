@@ -673,6 +673,13 @@ export const api = {
     });
   },
 
+  bulkDeleteChecklist(ids: number[]): Promise<{ deletedCount: number }> {
+    return requestJson<{ deletedCount: number }>('/api/checklist/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+  },
+
   async syncChecklist(): Promise<{ addedCount: number; items: ChecklistItem[] }> {
     const raw = await requestJson<{
       addedCount: number;
@@ -880,6 +887,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ids }),
     });
+  },
+
+  getPantryCatalog(): Promise<{ items: UpsertPantryInput[] }> {
+    return requestJson<{ items: UpsertPantryInput[] }>('/api/pantry/catalog');
   },
 
   bulkDeleteRecipes(ids: number[]): Promise<{ deletedCount: number }> {

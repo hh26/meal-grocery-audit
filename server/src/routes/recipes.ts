@@ -139,7 +139,7 @@ const bulkRecipesRequestSchema = z.object({
 
 const bulkDeleteRecipesSchema = z.object({
   ids: z
-    .array(z.number().int().positive())
+    .array(z.coerce.number().int().positive())
     .min(1, 'Select at least 1 recipe to delete')
     .max(200, 'Maximum 200 recipes per bulk delete'),
 });

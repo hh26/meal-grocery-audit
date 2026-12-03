@@ -69,14 +69,17 @@ interface CookNowPageProps {
 }
 
 const FILTER_PILLS: { key: CookFilterKey; label: string }[] = [
-  { key: 'all', label: 'All' },
+  { key: 'all', label: 'All Recipes' },
   { key: 'ready', label: '100% Ready' },
   { key: 'almost', label: 'Missing 1–2' },
   { key: 'under20', label: 'Under 20m' },
   { key: 'highProtein', label: 'High Protein' },
 ];
 
-function getMatchBadgeText(recipe: RecipeSuggestion): string {
+function getMatchBadgeText(recipe: RecipeSuggestion, pantryEmpty = false): string {
+  if (pantryEmpty) {
+    return 'Ingredients not available';
+  }
   if (recipe.canCookNow && recipe.missingIngredients.length === 0) {
     return 'Ready';
   }
@@ -555,16 +558,20 @@ export function CookNowPage({
               : 'Try resetting your filters or updating your pantry stock.'}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            {(activeFilter !== 'all' || activeCuisine !== 'All') && (
+            {(activeFilter !== 'all' || activeCuisine !== 'All' || favoritesOnly || dishRoleFilter !== 'all') && (
               <button
                 type="button"
                 onClick={() => {
                   onFilterChange('all');
                   onCuisineChange('All');
+                  setFavoritesOnly(false);
+                  setDishRoleFilter('all');
+                  setCombineUnder20(false);
+                  setCombineHighProtein(false);
                 }}
-                className="h-9 px-4 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[13px] font-medium text-[#1C1A17]"
+                className="h-9 px-4 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#4D7C0F] text-[13px] font-medium text-[#1C1A17]"
               >
-                Reset Filters
+                Show All Recipes
               </button>
             )}
             <button
@@ -575,6 +582,22 @@ export function CookNowPage({
               Go to Pantry
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Empty Pantry Signage */}
+      {!loading && summary.total === 0 && visibleSuggestions.length > 0 && (
+        <div className="px-4 py-3 rounded-xl bg-[#FEF3C7]/70 border border-[#F5D07A] flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#92400E]">
+          <span>
+            <strong>Pantry is empty:</strong> showing all dishes — ingredients are not available in your pantry yet.
+          </span>
+          <button
+            type="button"
+            onClick={onGoToPantry}
+            className="h-8 px-3 rounded-lg bg-[#FFFFFF] border border-[#F5D07A] hover:border-[#D97706] text-[12px] font-semibold text-[#92400E]"
+          >
+            Add Pantry Items
+          </button>
         </div>
       )}
 
@@ -719,12 +742,14 @@ export function CookNowPage({
                     )}
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                        recipe.canCookNow
-                          ? 'bg-[#ECFCCB] text-[#365314]'
-                          : 'bg-[#FEF3C7] text-[#92400E]'
+                        summary.total === 0
+                          ? 'bg-[#FEF3C7] text-[#92400E] border border-[#F5D07A]'
+                          : recipe.canCookNow
+                            ? 'bg-[#ECFCCB] text-[#365314]'
+                            : 'bg-[#FEF3C7] text-[#92400E]'
                       }`}
                     >
-                      {getMatchBadgeText(recipe)}
+                      {getMatchBadgeText(recipe, summary.total === 0)}
                     </span>
                     {recipe.dish_role === 'side' && (
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F2ECE1] text-[#575148] border border-[#E4DDD0]">

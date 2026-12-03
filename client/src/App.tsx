@@ -278,15 +278,6 @@ export function App() {
     }
   }, []);
 
-  const checkHealth = useCallback(async () => {
-    try {
-      const res = await api.getHealth();
-      setApiConnected(Boolean(res.ok));
-    } catch {
-      setApiConnected(false);
-    }
-  }, []);
-
   const refreshPantry = useCallback(async () => {
     setPantryLoading(true);
     try {
@@ -325,6 +316,13 @@ export function App() {
         search: activeTab === 'cook-now' ? searchQuery : undefined,
       });
       setSuggestions(res.suggestions);
+      if (
+        cookFilter === 'all' &&
+        cookCuisine === 'All' &&
+        (!searchQuery || activeTab !== 'cook-now')
+      ) {
+        setAllRecipes(res.suggestions);
+      }
       setRecipesError(null);
       setApiConnected(true);
     } catch (err) {
@@ -428,24 +426,20 @@ export function App() {
 
   const loadAllWorkspaceData = useCallback(async () => {
     await Promise.all([
-      checkHealth(),
       refreshHouseholds(),
       refreshPantry(),
       refreshProfile(),
       refreshMealPlan(),
-      refreshAllRecipes(),
       refreshChecklist(),
       refreshPrepTasks(),
       refreshChatHistory(),
       refreshSettingsStatus(),
     ]);
   }, [
-    checkHealth,
     refreshHouseholds,
     refreshPantry,
     refreshProfile,
     refreshMealPlan,
-    refreshAllRecipes,
     refreshChecklist,
     refreshPrepTasks,
     refreshChatHistory,
@@ -622,6 +616,7 @@ export function App() {
     setWizardOpen(false);
     setWizardBannerDismissed(true);
     setActiveTab('meal-plan');
+    await Promise.all([refreshPantry(), refreshSuggestions(), refreshAllRecipes()]);
   }
 
   async function handleRegenerateWeek(options?: {
@@ -943,6 +938,11 @@ export function App() {
     await Promise.all([refreshSuggestions(), refreshAllRecipes(), refreshMealPlan()]);
   }
 
+  async function handleBulkDeleteChecklist(ids: number[]) {
+    await api.bulkDeleteChecklist(ids);
+    await refreshChecklist();
+  }
+
   async function handleSwitchHousehold(id: string) {
     setActiveHouseholdId(id);
     setActiveHouseholdIdState(id);
@@ -956,6 +956,8 @@ export function App() {
     setActiveHouseholdIdState(res.household.id);
     await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
     setHouseholdModalOpen(false);
+    setWizardBannerDismissed(false);
+    setWizardOpen(true);
   }
 
   async function handleJoinHousehold(inviteCode: string) {
@@ -1242,6 +1244,7 @@ export function App() {
           onDeleteItem={handleDeleteChecklistItem}
           onSyncChecklist={handleSyncChecklist}
           onCompletePurchase={handleCompleteChecklistPurchase}
+          onBulkDelete={handleBulkDeleteChecklist}
           onToggleAll={handleToggleAllChecklist}
           onGetWhatsAppText={handleGetWhatsAppText}
           onRetry={() => {

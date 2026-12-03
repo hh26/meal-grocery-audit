@@ -117,6 +117,35 @@ async function resolveOrCreateHousehold(
   }
 }
 
+const tokenCache = new Map<string, { user: AuthUser; expiresAt: number }>();
+const TOKEN_CACHE_TTL_MS = 60_000;
+
+async function verifySupabaseToken(
+  supabase: SupabaseClient,
+  token: string,
+): Promise<AuthUser | null> {
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const now = Date.now();
+  const cached = tokenCache.get(hash);
+  if (cached && cached.expiresAt > now) {
+    return cached.user;
+  }
+
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data?.user) {
+    tokenCache.delete(hash);
+    return null;
+  }
+
+  const user: AuthUser = { id: data.user.id, email: data.user.email };
+  if (tokenCache.size >= 500) {
+    const firstKey = tokenCache.keys().next().value;
+    if (firstKey) tokenCache.delete(firstKey);
+  }
+  tokenCache.set(hash, { user, expiresAt: now + TOKEN_CACHE_TTL_MS });
+  return user;
+}
+
 export function createAuthMiddleware(db: DbClient) {
   const supabase = getSupabaseAuthClient();
 
@@ -149,16 +178,16 @@ export function createAuthMiddleware(db: DbClient) {
           return;
         }
 
-        const { data, error } = await supabase.auth.getUser(token);
-        if (error || !data?.user) {
+        const user = await verifySupabaseToken(supabase, token);
+        if (!user) {
           res.status(401).json({ error: 'Invalid or expired session token' });
           return;
         }
 
-        req.user = { id: data.user.id, email: data.user.email };
+        req.user = user;
         const resolved = await resolveOrCreateHousehold(
           db,
-          data.user.id,
+          user.id,
           requestedHouseholdId,
         );
         if (resolved === 'forbidden') {

@@ -1,5 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
-import { Pool, type PoolClient } from 'pg';
+import { Pool, types, type PoolClient } from 'pg';
+
+// Parse Postgres BIGINT (OID 20) as JS number so IDs & COUNT(*) match SQLite
+types.setTypeParser(20, (val: string) => Number(val));
 
 export interface RunResult {
   changes: number;

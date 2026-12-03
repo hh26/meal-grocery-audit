@@ -168,16 +168,28 @@ export async function updateProfile(
 }
 
 export async function ensureMealPlanSlots(db: DbClient, householdId: string): Promise<void> {
+  const existingRow = await db.queryOne<{ cnt: number | string }>(
+    'SELECT COUNT(*) AS cnt FROM meal_plan_slots WHERE household_id = ?',
+    [householdId]
+  );
+  if (Number(existingRow?.cnt ?? 0) >= DAYS_OF_WEEK.length * MEAL_TYPES.length) {
+    return;
+  }
+
+  const placeholders: string[] = [];
+  const params: unknown[] = [];
   for (const day of DAYS_OF_WEEK) {
     for (const mealType of MEAL_TYPES) {
-      await db.run(
-        `INSERT INTO meal_plan_slots (household_id, day_of_week, meal_type)
-         VALUES (?, ?, ?)
-         ON CONFLICT (household_id, day_of_week, meal_type) DO NOTHING`,
-        [householdId, day, mealType]
-      );
+      placeholders.push('(?, ?, ?)');
+      params.push(householdId, day, mealType);
     }
   }
+  await db.run(
+    `INSERT INTO meal_plan_slots (household_id, day_of_week, meal_type)
+     VALUES ${placeholders.join(', ')}
+     ON CONFLICT (household_id, day_of_week, meal_type) DO NOTHING`,
+    params
+  );
 }
 
 async function hydrateSlots(

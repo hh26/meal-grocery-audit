@@ -127,6 +127,7 @@ interface ChecklistPageProps {
   onDeleteItem: (id: number) => Promise<void>;
   onSyncChecklist: () => Promise<number>;
   onCompletePurchase: () => Promise<number>;
+  onBulkDelete?: (ids: number[]) => Promise<void>;
   onToggleAll?: (input: {
     is_checked: boolean;
     shop_bucket?: ShopBucket;
@@ -152,6 +153,7 @@ export function ChecklistPage({
   onDeleteItem,
   onSyncChecklist,
   onCompletePurchase,
+  onBulkDelete,
   onToggleAll,
   onGetWhatsAppText,
   onRetry,
@@ -189,6 +191,7 @@ export function ChecklistPage({
 
   const [syncing, setSyncing] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -883,35 +886,6 @@ export function ChecklistPage({
             ))}
           </div>
 
-          {onToggleAll && visibleItems.length > 0 && (() => {
-            const allFilteredChecked = visibleItems.every((i) => i.is_checked);
-            return (
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={allFilteredChecked}
-                onClick={() =>
-                  void onToggleAll({
-                    is_checked: !allFilteredChecked,
-                    shop_bucket: activeBucket === 'All Shops' ? undefined : activeBucket,
-                    item_type: itemTypeFilter === 'all' ? undefined : itemTypeFilter,
-                  })
-                }
-                className="min-h-[40px] sm:min-h-[34px] px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#4D7C0F] text-[12px] font-medium text-[#1C1A17] inline-flex items-center gap-2 transition-colors"
-              >
-                <span
-                  className={`w-4 h-4 rounded border flex items-center justify-center ${
-                    allFilteredChecked
-                      ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
-                      : 'bg-[#FFFFFF] border-[#D0C6B4]'
-                  }`}
-                >
-                  {allFilteredChecked && <Check className="w-3 h-3" strokeWidth={2.5} />}
-                </span>
-                <span>Select All</span>
-              </button>
-            );
-          })()}
         </div>
 
         {/* Mobile: Single Compact Dropdown (zero stacking) */}
@@ -1025,6 +999,73 @@ export function ChecklistPage({
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Clean Selection & Bulk Delete Bar directly above shop groups */}
+          {(onToggleAll || onBulkDelete) && visibleItems.length > 0 && (() => {
+            const allFilteredChecked = visibleItems.every((i) => i.is_checked);
+            const checkedVisibleIds = visibleItems.filter((i) => i.is_checked).map((i) => i.id);
+            return (
+              <div className="px-3.5 py-2.5 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] flex flex-wrap items-center justify-between gap-2">
+                {onToggleAll ? (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={allFilteredChecked}
+                    onClick={() =>
+                      void onToggleAll({
+                        is_checked: !allFilteredChecked,
+                        shop_bucket: activeBucket === 'All Shops' ? undefined : activeBucket,
+                        item_type: itemTypeFilter === 'all' ? undefined : itemTypeFilter,
+                      })
+                    }
+                    className="min-h-[36px] px-2.5 rounded-lg hover:bg-[#FAF7F2] text-[13px] font-medium text-[#1C1A17] inline-flex items-center gap-2 transition-colors"
+                  >
+                    <span
+                      className={`w-4 h-4 rounded border flex items-center justify-center ${
+                        allFilteredChecked
+                          ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
+                          : 'bg-[#FFFFFF] border-[#D0C6B4]'
+                      }`}
+                    >
+                      {allFilteredChecked && <Check className="w-3 h-3" strokeWidth={2.5} />}
+                    </span>
+                    <span>
+                      {allFilteredChecked
+                        ? `Unselect All (${visibleItems.length})`
+                        : `Select All (${visibleItems.length})`}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="text-[13px] text-[#575148]">
+                    {checkedVisibleIds.length} checked
+                  </span>
+                )}
+
+                {onBulkDelete && checkedVisibleIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={async () => {
+                      setBulkDeleting(true);
+                      try {
+                        await onBulkDelete(checkedVisibleIds);
+                      } finally {
+                        setBulkDeleting(false);
+                      }
+                    }}
+                    className="h-9 px-3 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>
+                      {bulkDeleting
+                        ? 'Deleting…'
+                        : `Delete Selected (${checkedVisibleIds.length})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {groupedSections.map(({ bucket, items: bucketItems }) => {
             const bucketTotal = bucketItems.reduce(
               (acc, item) => acc + item.estimated_inr,

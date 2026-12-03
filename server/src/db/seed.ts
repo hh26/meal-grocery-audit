@@ -44,7 +44,10 @@ export const SEED_HOUSEHOLD_CATALOG = [
 export async function seedHouseholdData(
   db: DbClient,
   householdId = 'default-household',
+  options: { seedPantry?: boolean } = {},
 ): Promise<void> {
+  const shouldSeedPantry = options.seedPantry ?? householdId === 'default-household';
+
   await db.transaction(async (tx) => {
     const existingProfile = await tx.queryOne<{ household_id: string }>(
       'SELECT household_id FROM kitchen_profile WHERE household_id = ?',
@@ -57,22 +60,18 @@ export async function seedHouseholdData(
       );
     }
 
-    const pantryCountRow = await tx.queryOne<{ cnt: number | string }>(
-      'SELECT COUNT(*) AS cnt FROM pantry_items WHERE household_id = ?',
-      [householdId],
-    );
-    const pantryCount = Number(pantryCountRow?.cnt ?? 0);
-
-    if (pantryCount === 0) {
-      for (const item of SEED_PANTRY_ITEMS) {
-        await tx.run(
-          `INSERT INTO pantry_items (
-            household_id, name, normalized_name, category, shop_bucket, status,
-            quantity_label, is_perishable, use_soon, is_masala_staple,
-            estimated_inr, default_pack
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (household_id, name) DO NOTHING`,
-          [
+    if (shouldSeedPantry) {
+      const pantryCountRow = await tx.queryOne<{ cnt: number | string }>(
+        'SELECT COUNT(*) AS cnt FROM pantry_items WHERE household_id = ?',
+        [householdId],
+      );
+      if (Number(pantryCountRow?.cnt ?? 0) === 0 && SEED_PANTRY_ITEMS.length > 0) {
+        const placeholders = SEED_PANTRY_ITEMS.map(
+          () => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).join(', ');
+        const params: unknown[] = [];
+        for (const item of SEED_PANTRY_ITEMS) {
+          params.push(
             householdId,
             item.name,
             item.normalized_name,
@@ -85,7 +84,16 @@ export async function seedHouseholdData(
             item.is_masala_staple,
             item.estimated_inr,
             item.default_pack,
-          ],
+          );
+        }
+        await tx.run(
+          `INSERT INTO pantry_items (
+            household_id, name, normalized_name, category, shop_bucket, status,
+            quantity_label, is_perishable, use_soon, is_masala_staple,
+            estimated_inr, default_pack
+          ) VALUES ${placeholders}
+          ON CONFLICT (household_id, name) DO NOTHING`,
+          params,
         );
       }
     }
@@ -94,46 +102,49 @@ export async function seedHouseholdData(
       'SELECT COUNT(*) AS cnt FROM recipes WHERE household_id = ?',
       [householdId],
     );
-    if (Number(recipeCountRow?.cnt ?? 0) === 0) {
+    if (Number(recipeCountRow?.cnt ?? 0) === 0 && SEED_RECIPES.length > 0) {
+      const placeholders = SEED_RECIPES.map(
+        () => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).join(', ');
+      const params: unknown[] = [];
       for (const recipe of SEED_RECIPES) {
-        const ingJson = JSON.stringify(recipe.ingredients);
-        const dishRole = recipe.dish_role ?? 'main';
-        await tx.run(
-          `INSERT INTO recipes (
-            household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
-            prep_minutes, cook_minutes, servings, protein_grams, calories, dish_role,
-            ingredients_json, steps_json, prep_tasks_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (household_id, slug) DO NOTHING`,
-          [
-            householdId,
-            recipe.slug,
-            recipe.title,
-            recipe.cuisine,
-            JSON.stringify(recipe.meal_types),
-            JSON.stringify(recipe.dietary_tags),
-            JSON.stringify(recipe.appliances_needed),
-            recipe.prep_minutes,
-            recipe.cook_minutes,
-            recipe.servings,
-            recipe.protein_grams,
-            recipe.calories,
-            dishRole,
-            ingJson,
-            JSON.stringify(recipe.steps),
-            JSON.stringify(recipe.prep_tasks),
-          ],
+        params.push(
+          householdId,
+          recipe.slug,
+          recipe.title,
+          recipe.cuisine,
+          JSON.stringify(recipe.meal_types),
+          JSON.stringify(recipe.dietary_tags),
+          JSON.stringify(recipe.appliances_needed),
+          recipe.prep_minutes,
+          recipe.cook_minutes,
+          recipe.servings,
+          recipe.protein_grams,
+          recipe.calories,
+          recipe.dish_role ?? 'main',
+          JSON.stringify(recipe.ingredients),
+          JSON.stringify(recipe.steps),
+          JSON.stringify(recipe.prep_tasks),
         );
       }
+      await tx.run(
+        `INSERT INTO recipes (
+          household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
+          prep_minutes, cook_minutes, servings, protein_grams, calories, dish_role,
+          ingredients_json, steps_json, prep_tasks_json
+        ) VALUES ${placeholders}
+        ON CONFLICT (household_id, slug) DO NOTHING`,
+        params,
+      );
     }
 
-    for (const h of SEED_HOUSEHOLD_CATALOG) {
-      await tx.run(
-        `INSERT INTO household_catalog (
-          household_id, name, normalized_name, brand, default_pack, estimated_inr, shop_bucket
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (household_id, normalized_name) DO NOTHING`,
-        [
+    if (SEED_HOUSEHOLD_CATALOG.length > 0) {
+      const placeholders = SEED_HOUSEHOLD_CATALOG.map(
+        () => '(?, ?, ?, ?, ?, ?, ?)',
+      ).join(', ');
+      const params: unknown[] = [];
+      for (const h of SEED_HOUSEHOLD_CATALOG) {
+        params.push(
           householdId,
           h.name,
           normalizeName(h.name) || h.name.toLowerCase(),
@@ -141,20 +152,31 @@ export async function seedHouseholdData(
           h.default_pack,
           h.estimated_inr,
           h.shop_bucket,
-        ],
+        );
+      }
+      await tx.run(
+        `INSERT INTO household_catalog (
+          household_id, name, normalized_name, brand, default_pack, estimated_inr, shop_bucket
+        ) VALUES ${placeholders}
+        ON CONFLICT (household_id, normalized_name) DO NOTHING`,
+        params,
       );
     }
 
+    const slotPlaceholders: string[] = [];
+    const slotParams: unknown[] = [];
     for (const day of DAYS_OF_WEEK) {
       for (const mealType of MEAL_TYPES) {
-        await tx.run(
-          `INSERT INTO meal_plan_slots (household_id, day_of_week, meal_type)
-           VALUES (?, ?, ?)
-           ON CONFLICT (household_id, day_of_week, meal_type) DO NOTHING`,
-          [householdId, day, mealType],
-        );
+        slotPlaceholders.push('(?, ?, ?)');
+        slotParams.push(householdId, day, mealType);
       }
     }
+    await tx.run(
+      `INSERT INTO meal_plan_slots (household_id, day_of_week, meal_type)
+       VALUES ${slotPlaceholders.join(', ')}
+       ON CONFLICT (household_id, day_of_week, meal_type) DO NOTHING`,
+      slotParams,
+    );
   });
 }
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DbClient } from '../db/dbClient.js';
 import { mapPantryRow, type PantryItemRow } from '../db/mappers.js';
 import { MASALA_DABBA_STAPLES } from '../db/seed.js';
+import { SEED_PANTRY_ITEMS } from '../db/seedData.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   PANTRY_CATEGORIES,
@@ -37,7 +38,7 @@ const bulkPantryRequestSchema = z.object({
 
 const bulkDeletePantrySchema = z.object({
   ids: z
-    .array(z.number().int().positive())
+    .array(z.coerce.number().int().positive())
     .min(1, 'Select at least 1 pantry item to delete')
     .max(500, 'Maximum 500 items per bulk delete'),
 });
@@ -95,6 +96,10 @@ async function computeSummary(db: DbClient, householdId: string): Promise<Pantry
 
 export function createPantryRouter(db: DbClient): Router {
   const router = Router();
+
+  router.get('/catalog', (_req, res) => {
+    res.json({ items: SEED_PANTRY_ITEMS });
+  });
 
   router.get(
     '/',

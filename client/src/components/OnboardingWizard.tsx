@@ -1,18 +1,21 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Loader2,
   Minus,
   Plus,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
+import { api } from '../lib/api';
 import type {
   DayOfWeek,
   KitchenProfile,
   UpdateKitchenProfileInput,
+  UpsertPantryInput,
 } from '../types/api';
 import { IndianKitchenSvg } from './IndianKitchenSvg';
 
@@ -64,6 +67,7 @@ const WIZARD_STEPS = [
   { num: 4, label: 'Diet' },
   { num: 5, label: 'Avoid' },
   { num: 6, label: 'Cuisines' },
+  { num: 7, label: 'Pantry' },
 ] as const;
 
 const CUISINE_OPTIONS = [
@@ -121,6 +125,39 @@ export function OnboardingWizard({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [catalogItems, setCatalogItems] = useState<UpsertPantryInput[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [selectedPantryNames, setSelectedPantryNames] = useState<Set<string>>(new Set());
+  const [pantrySearch, setPantrySearch] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .getPantryCatalog()
+      .then((res) => {
+        if (!active) return;
+        setCatalogItems(res.items);
+      })
+      .catch(() => {
+        // ignore if offline
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const visibleCatalogItems = useMemo(() => {
+    const q = pantrySearch.trim().toLowerCase();
+    if (!q) return catalogItems;
+    return catalogItems.filter(
+      (i) =>
+        i.name.toLowerCase().includes(q) ||
+        i.category.toLowerCase().includes(q),
+    );
+  }, [catalogItems, pantrySearch]);
 
   const visibleDislikes = useMemo(() => {
     const q = dislikeSearch.trim().toLowerCase();
@@ -143,6 +180,15 @@ export function OnboardingWizard({
     setError(null);
     setSubmitting(true);
     try {
+      if (selectedPantryNames.size > 0) {
+        const chosen = catalogItems.filter((i) => selectedPantryNames.has(i.name));
+        if (chosen.length > 0) {
+          await api.bulkUploadPantry({
+            items: chosen.map((i) => ({ ...i, status: 'plenty' })),
+            mode: 'skip_duplicates',
+          });
+        }
+      }
       await onComplete({
         servings,
         cooking_days: cookingDays,
@@ -163,7 +209,7 @@ export function OnboardingWizard({
     }
   }
 
-  const progressPct = Math.round((step / 6) * 100);
+  const progressPct = Math.round((step / 7) * 100);
 
   return (
     <div
@@ -543,6 +589,91 @@ export function OnboardingWizard({
             </div>
           )}
 
+          {step === 7 && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="font-display font-semibold text-[18px] text-[#1C1A17]">
+                  What&apos;s in your pantry right now?
+                </h3>
+                <p className="text-[13px] text-[#575148] mt-1">
+                  Pick the ingredients you already have at home ({selectedPantryNames.size} selected). You can always add or update items later.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={pantrySearch}
+                    onChange={(e) => setPantrySearch(e.target.value)}
+                    placeholder="Filter ingredients or categories…"
+                    className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] text-[13px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedPantryNames(new Set(catalogItems.map((i) => i.name)))
+                  }
+                  className="h-9 px-3 rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] text-[12px] font-medium text-[#1C1A17]"
+                >
+                  Select All ({catalogItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPantryNames(new Set())}
+                  className="h-9 px-3 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[12px] font-medium text-[#575148]"
+                >
+                  Clear
+                </button>
+              </div>
+
+              {catalogLoading ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-[13px] text-[#575148]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#4D7C0F]" />
+                  <span>Loading Indian pantry staples…</span>
+                </div>
+              ) : (
+                <div className="max-h-64 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {visibleCatalogItems.map((item) => {
+                    const checked = selectedPantryNames.has(item.name);
+                    return (
+                      <button
+                        key={item.name}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPantryNames((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(item.name)) next.delete(item.name);
+                            else next.add(item.name);
+                            return next;
+                          });
+                        }}
+                        aria-pressed={checked}
+                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                          checked
+                            ? 'bg-[#ECFCCB] border-[#4D7C0F] text-[#365314]'
+                            : 'bg-[#FAF7F2] border-[#E4DDD0] hover:border-[#D0C6B4] text-[#1C1A17]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium truncate">{item.name}</div>
+                          <div className="text-[11px] text-[#7A7267] truncate">
+                            {item.category}
+                          </div>
+                        </div>
+                        {checked && (
+                          <Check className="w-4 h-4 text-[#4D7C0F] shrink-0" strokeWidth={2} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
             <p className="text-[13px] text-[#B91C1C]" role="alert">
               {error}
@@ -562,10 +693,10 @@ export function OnboardingWizard({
             <span>Back</span>
           </button>
 
-          {step < 6 ? (
+          {step < 7 ? (
             <button
               type="button"
-              onClick={() => setStep((s) => Math.min(6, s + 1))}
+              onClick={() => setStep((s) => Math.min(7, s + 1))}
               className="h-10 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               <span>Next</span>
