@@ -4,8 +4,7 @@ let cached = null;
 
 function getApp() {
   if (!cached) {
-    const dbPath = process.env.DB_PATH || '/tmp/onestopmealprep.db';
-    cached = createApp(dbPath);
+    cached = createApp();
   }
   return cached;
 }
