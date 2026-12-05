@@ -1,4 +1,5 @@
 import type { DbClient } from '../db/dbClient.js';
+import { ensureRecipesSeededIfUnset } from '../db/seed.js';
 import {
   mapPantryRow,
   mapProfileRow,
@@ -264,10 +265,19 @@ export async function scoreRecipes(
   const pantryItems = pantryRows.map(mapPantryRow);
   const pantryMap = buildPantryLookup(pantryItems);
 
-  const recipeRows = await db.queryAll<RecipeRow>(
+  let recipeRows = await db.queryAll<RecipeRow>(
     'SELECT * FROM recipes WHERE household_id = ? ORDER BY id ASC',
     [householdId],
   );
+  if (recipeRows.length === 0) {
+    const healed = await ensureRecipesSeededIfUnset(db, householdId);
+    if (healed) {
+      recipeRows = await db.queryAll<RecipeRow>(
+        'SELECT * FROM recipes WHERE household_id = ? ORDER BY id ASC',
+        [householdId],
+      );
+    }
+  }
   let recipes = recipeRows.map(mapRecipeRow);
 
   if (options.respectProfile) {

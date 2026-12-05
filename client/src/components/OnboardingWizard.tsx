@@ -228,7 +228,7 @@ export function OnboardingWizard({
         <div className="px-5 sm:px-7 pt-5 pb-4 bg-[#FAF7F2] border-b border-[#E4DDD0] space-y-3">
           <div className="flex items-center justify-between gap-3">
             <span className="font-mono-data text-[13px] font-semibold text-[#4D7C0F]">
-              {step}/6
+              {step}/{WIZARD_STEPS.length}
             </span>
             <div className="flex items-center gap-2">
               <button

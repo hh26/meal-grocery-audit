@@ -16,6 +16,7 @@ import { LayoutShell, type ActiveTab } from './components/LayoutShell';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { RecipePreviewDrawer } from './components/RecipePreviewDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { useToast } from './components/ToastProvider';
 import {
   ChecklistPage,
   type ChecklistBucketFilter,
@@ -141,6 +142,7 @@ function coerceCategory(raw: string): PantryCategory {
 }
 
 export function App() {
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<ActiveTab>('cook-now');
   const [searchQuery, setSearchQuery] = useState('');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
@@ -189,7 +191,8 @@ export function App() {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatMode, setChatMode] = useState<ChatMode>('offline');
-  const [chatLoading, setChatLoading] = useState(true);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatLoaded, setChatLoaded] = useState(false);
   const [chatSending, setChatSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
 
@@ -450,26 +453,59 @@ export function App() {
   const canLoadData = !isSupabaseConfigured || Boolean(session);
 
   const loadAllWorkspaceData = useCallback(async () => {
-    await Promise.all([
-      refreshHouseholds(),
-      refreshPantry(),
-      refreshProfile(),
-      refreshMealPlan(),
-      refreshChecklist(),
-      refreshPrepTasks(),
-      refreshChatHistory(),
-      refreshSettingsStatus(),
-    ]);
-  }, [
-    refreshHouseholds,
-    refreshPantry,
-    refreshProfile,
-    refreshMealPlan,
-    refreshChecklist,
-    refreshPrepTasks,
-    refreshChatHistory,
-    refreshSettingsStatus,
-  ]);
+    setPantryLoading(true);
+    setRecipesLoading(true);
+    setMealPlanLoading(true);
+    setChecklistLoading(true);
+    setPrepLoading(true);
+    setChatLoaded(false);
+
+    try {
+      const boot = await api.getBootstrap();
+      setHouseholds(boot.households);
+      if (boot.activeHouseholdId) {
+        setActiveHouseholdId(boot.activeHouseholdId);
+        setActiveHouseholdIdState(boot.activeHouseholdId);
+      }
+      setPantryItems(boot.pantry.items);
+      setSummary(boot.pantry.summary);
+      setPantryError(null);
+      setSuggestions(boot.suggestions);
+      setAllRecipes(boot.suggestions);
+      setRecipesError(null);
+      setProfile(boot.profile);
+      setProfileLoaded(true);
+      setMealPlanSlots(boot.mealPlan);
+      setMealPlanError(null);
+      setChecklistData(boot.checklist);
+      setChecklistError(null);
+      setPrepTasks(boot.prep);
+      setPrepError(null);
+      setSettingsStatus(boot.settings);
+      if (boot.settings.shopLabels) {
+        const normalized = normalizeShopLabels(boot.settings.shopLabels);
+        setShopLabels(normalized);
+        saveCachedShopLabels(normalized);
+      }
+      setApiConnected(true);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to load kitchen workspace.';
+      setPantryError(msg);
+      setRecipesError(msg);
+      setMealPlanError(msg);
+      setChecklistError(msg);
+      setPrepError(msg);
+      setApiConnected(false);
+      showToast(msg, 'error');
+    } finally {
+      setPantryLoading(false);
+      setRecipesLoading(false);
+      setMealPlanLoading(false);
+      setChecklistLoading(false);
+      setPrepLoading(false);
+    }
+  }, [showToast]);
 
   useEffect(() => {
     if (!canLoadData) return;
@@ -477,9 +513,10 @@ export function App() {
   }, [canLoadData, loadAllWorkspaceData]);
 
   useEffect(() => {
-    if (!canLoadData) return;
-    void refreshSuggestions();
-  }, [canLoadData, refreshSuggestions]);
+    if (!canLoadData || !copilotOpen || chatLoaded) return;
+    setChatLoaded(true);
+    void refreshChatHistory();
+  }, [canLoadData, copilotOpen, chatLoaded, refreshChatHistory]);
 
   async function syncAfterPantryChange() {
     await Promise.all([
@@ -673,8 +710,13 @@ export function App() {
   }
 
   async function handleUpdateSlot(input: UpdateMealPlanSlotInput) {
-    const res = await api.updateMealPlanSlot(input);
-    applyUpdatedSlot(res.slot);
+    try {
+      const res = await api.updateMealPlanSlot(input);
+      applyUpdatedSlot(res.slot);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update meal slot.', 'error');
+      throw err;
+    }
   }
 
   async function handleAddSlotDish(input: {
@@ -683,29 +725,50 @@ export function App() {
     recipe_id?: number | null;
     custom_title?: string | null;
   }) {
-    const res = await api.addDishToMealPlanSlot(input);
-    applyUpdatedSlot(res.slot);
+    try {
+      const res = await api.addDishToMealPlanSlot(input);
+      applyUpdatedSlot(res.slot);
+      showToast('Dish added to meal plan.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not add dish to meal plan.', 'error');
+      throw err;
+    }
   }
 
   async function handleUpdateDish(
     dishId: number,
     patch: { recipe_id?: number | null; custom_title?: string | null; is_cooked?: boolean },
   ) {
-    const res = await api.updateMealPlanDish(dishId, patch);
-    applyUpdatedSlot(res.slot);
+    try {
+      const res = await api.updateMealPlanDish(dishId, patch);
+      applyUpdatedSlot(res.slot);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update dish.', 'error');
+      throw err;
+    }
   }
 
   async function handleRemoveDish(dishId: number) {
-    const res = await api.removeMealPlanDish(dishId);
-    applyUpdatedSlot(res.slot);
+    try {
+      const res = await api.removeMealPlanDish(dishId);
+      applyUpdatedSlot(res.slot);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not remove dish.', 'error');
+      throw err;
+    }
   }
 
   async function handleToggleFavoriteRecipe(recipe: RecipeSuggestion) {
-    const res = await api.toggleFavoriteRecipe(recipe.id);
-    if (selectedRecipe?.id === recipe.id) {
-      setSelectedRecipe(res.recipe);
+    try {
+      const res = await api.toggleFavoriteRecipe(recipe.id);
+      if (selectedRecipe?.id === recipe.id) {
+        setSelectedRecipe(res.recipe);
+      }
+      await refreshSuggestions();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update favorite.', 'error');
+      throw err;
     }
-    await Promise.all([refreshSuggestions(), refreshAllRecipes()]);
   }
 
   async function handleAddChecklistItem(input: AddChecklistItemInput) {
@@ -971,7 +1034,7 @@ export function App() {
   async function handleSwitchHousehold(id: string) {
     setActiveHouseholdId(id);
     setActiveHouseholdIdState(id);
-    await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+    await loadAllWorkspaceData();
     setHouseholdModalOpen(false);
   }
 
@@ -979,7 +1042,7 @@ export function App() {
     const res = await api.createHousehold(name);
     setActiveHouseholdId(res.household.id);
     setActiveHouseholdIdState(res.household.id);
-    await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+    await loadAllWorkspaceData();
     setHouseholdModalOpen(false);
     setWizardBannerDismissed(false);
     setWizardOpen(true);
@@ -989,7 +1052,7 @@ export function App() {
     const res = await api.joinHousehold(inviteCode);
     setActiveHouseholdId(res.household.id);
     setActiveHouseholdIdState(res.household.id);
-    await Promise.all([loadAllWorkspaceData(), refreshSuggestions()]);
+    await loadAllWorkspaceData();
     setHouseholdModalOpen(false);
   }
 

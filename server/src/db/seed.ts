@@ -36,6 +36,66 @@ export const SEED_HOUSEHOLD_CATALOG = [
   { name: 'Room Freshener', brand: '', default_pack: '250ml', estimated_inr: 0, shop_bucket: 'Supermarket' },
 ] as const;
 
+async function insertSeedRecipes(db: DbClient, householdId: string): Promise<void> {
+  if (SEED_RECIPES.length === 0) return;
+  const placeholders = SEED_RECIPES.map(
+    () => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).join(', ');
+  const params: unknown[] = [];
+  for (const recipe of SEED_RECIPES) {
+    params.push(
+      householdId,
+      recipe.slug,
+      recipe.title,
+      recipe.cuisine,
+      JSON.stringify(recipe.meal_types),
+      JSON.stringify(recipe.dietary_tags),
+      JSON.stringify(recipe.appliances_needed),
+      recipe.prep_minutes,
+      recipe.cook_minutes,
+      recipe.servings,
+      recipe.protein_grams,
+      recipe.calories,
+      recipe.dish_role ?? 'main',
+      JSON.stringify(recipe.ingredients),
+      JSON.stringify(recipe.steps),
+      JSON.stringify(recipe.prep_tasks),
+    );
+  }
+  await db.run(
+    `INSERT INTO recipes (
+      household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
+      prep_minutes, cook_minutes, servings, protein_grams, calories, dish_role,
+      ingredients_json, steps_json, prep_tasks_json
+    ) VALUES ${placeholders}
+    ON CONFLICT (household_id, slug) DO NOTHING`,
+    params,
+  );
+  await db.run(
+    `INSERT INTO app_settings (household_id, key, value)
+     VALUES (?, 'recipes_seeded', '1')
+     ON CONFLICT (household_id, key) DO UPDATE SET value = '1'`,
+    [householdId],
+  );
+}
+
+/**
+ * Heals existing households that were created during an earlier failed seed
+ * (0 recipes and no 'recipes_seeded' flag in app_settings).
+ */
+export async function ensureRecipesSeededIfUnset(
+  db: DbClient,
+  householdId: string,
+): Promise<boolean> {
+  const flag = await db.queryOne<{ value: string }>(
+    "SELECT value FROM app_settings WHERE household_id = ? AND key = 'recipes_seeded'",
+    [householdId],
+  );
+  if (flag?.value === '1') return false;
+  await insertSeedRecipes(db, householdId);
+  return true;
+}
+
 /**
  * Seeds a household with the default kitchen_profile, 84 Indian pantry staples,
  * 40+ Pan-Indian main & side recipes, 28 household catalog items, and 21 meal slots.
@@ -103,39 +163,7 @@ export async function seedHouseholdData(
       [householdId],
     );
     if (Number(recipeCountRow?.cnt ?? 0) === 0 && SEED_RECIPES.length > 0) {
-      const placeholders = SEED_RECIPES.map(
-        () => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).join(', ');
-      const params: unknown[] = [];
-      for (const recipe of SEED_RECIPES) {
-        params.push(
-          householdId,
-          recipe.slug,
-          recipe.title,
-          recipe.cuisine,
-          JSON.stringify(recipe.meal_types),
-          JSON.stringify(recipe.dietary_tags),
-          JSON.stringify(recipe.appliances_needed),
-          recipe.prep_minutes,
-          recipe.cook_minutes,
-          recipe.servings,
-          recipe.protein_grams,
-          recipe.calories,
-          recipe.dish_role ?? 'main',
-          JSON.stringify(recipe.ingredients),
-          JSON.stringify(recipe.steps),
-          JSON.stringify(recipe.prep_tasks),
-        );
-      }
-      await tx.run(
-        `INSERT INTO recipes (
-          household_id, slug, title, cuisine, meal_types, dietary_tags, appliances_needed,
-          prep_minutes, cook_minutes, servings, protein_grams, calories, dish_role,
-          ingredients_json, steps_json, prep_tasks_json
-        ) VALUES ${placeholders}
-        ON CONFLICT (household_id, slug) DO NOTHING`,
-        params,
-      );
+      await insertSeedRecipes(tx, householdId);
     }
 
     if (SEED_HOUSEHOLD_CATALOG.length > 0) {

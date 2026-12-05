@@ -42,12 +42,29 @@ function parseIngredientList(rawText: string): Array<{ name: string; quantity_la
   });
 }
 
+function normalizeSlashPrefix(raw: string): string {
+  const t = raw.trim();
+  if (!t.startsWith('/')) return t;
+  if (/^\/cook\b/i.test(t)) return 'What can I cook right now?';
+  if (/^\/breakfast\b/i.test(t)) return 'High-protein veg breakfast ideas';
+  if (/^\/plan\b/i.test(t)) return 'Generate my weekly meal plan';
+  if (/^\/prep\b/i.test(t)) return 'Generate my batch prep tasks';
+  if (/^\/sync\b/i.test(t)) return 'Sync my shopping list';
+  if (/^\/masala\b/i.test(t)) return 'Stock my masala dabba';
+  if (/^\/bought\s+(.+)/i.test(t)) return t.replace(/^\/bought\s+/i, 'I bought ');
+  if (/^\/add\s+(.+)/i.test(t)) return t.replace(/^\/add\s+/i, 'Add ');
+  if (/^\/low\s+(.+)/i.test(t)) return t.replace(/^\/low\s+/i, 'Running low on ');
+  if (/^\/out\s+(.+)/i.test(t)) return t.replace(/^\/out\s+/i, 'Out of ');
+  if (/^\/swap\s+(.+)/i.test(t)) return t.replace(/^\/swap\s+/i, 'Swap ');
+  return t;
+}
+
 export async function runOfflineChatFallback(
   db: DbClient,
   householdId: string,
   message: string
 ): Promise<OfflineFallbackResult> {
-  const trimmed = message.trim();
+  const trimmed = normalizeSlashPrefix(message);
   const ctx = createToolExecutionContext(db, householdId);
 
   // 1. Masala Dabba preset
@@ -135,6 +152,7 @@ export async function runOfflineChatFallback(
     trimmed.match(
       /^(?:please\s+)?(?:add|put)\s+(.+?)\s+(?:to|on|in)\s+(?:the\s+|my\s+)?(?:shopping\s+)?(?:list|checklist)\b/i
     ) ??
+    trimmed.match(/^(?:please\s+)?(?:add|put)\s+(.+)/i) ??
     trimmed.match(/^(?:need\s+to\s+buy|to\s+buy|need)\s+(.+)/i) ??
     trimmed.match(/^\+\s*(.+)/);
 

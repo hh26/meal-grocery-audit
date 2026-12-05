@@ -7,6 +7,7 @@ import { createDbClient } from './db/database.js';
 import type { DbClient } from './db/dbClient.js';
 import { seedDatabase } from './db/seed.js';
 import { createAuthMiddleware } from './middleware/auth.js';
+import { createBootstrapRouter } from './routes/bootstrap.js';
 import { createChatRouter } from './routes/chat.js';
 import { createChecklistRouter } from './routes/checklist.js';
 import { createHouseholdsRouter } from './routes/households.js';
@@ -120,6 +121,7 @@ export function createApp(dbPath?: string): AppInstance {
   const requireAuth = createAuthMiddleware(dbClient);
   app.use('/api', requireAuth);
 
+  app.use('/api/bootstrap', createBootstrapRouter(dbClient));
   app.use('/api/households', createHouseholdsRouter(dbClient));
   app.use('/api/pantry', createPantryRouter(dbClient));
   app.use('/api/recipes', createRecipesRouter(dbClient));

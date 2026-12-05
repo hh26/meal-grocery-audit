@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Check,
   Clock,
+  Loader2,
   RefreshCw,
   Sparkles,
   Timer,
@@ -146,9 +147,13 @@ export function PrepPage({
           type="button"
           onClick={handleGenerate}
           disabled={generating}
-          className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
+          className="h-10 sm:h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
         >
-          <Sparkles className="w-4 h-4" strokeWidth={1.75} />
+          {generating ? (
+            <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+          ) : (
+            <Sparkles className="w-4 h-4" strokeWidth={1.75} />
+          )}
           <span>{generating ? 'Generating…' : 'Generate Prep Plan'}</span>
         </button>
       </div>

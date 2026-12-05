@@ -4,6 +4,7 @@ import {
   Copy,
   ExternalLink,
   ListPlus,
+  Loader2,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -192,6 +193,7 @@ export function ChecklistPage({
   const [syncing, setSyncing] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [togglingAll, setTogglingAll] = useState(false);
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1010,14 +1012,20 @@ export function ChecklistPage({
                     type="button"
                     role="checkbox"
                     aria-checked={allFilteredChecked}
-                    onClick={() =>
-                      void onToggleAll({
-                        is_checked: !allFilteredChecked,
-                        shop_bucket: activeBucket === 'All Shops' ? undefined : activeBucket,
-                        item_type: itemTypeFilter === 'all' ? undefined : itemTypeFilter,
-                      })
-                    }
-                    className="min-h-[36px] px-2.5 rounded-lg hover:bg-[#FAF7F2] text-[13px] font-medium text-[#1C1A17] inline-flex items-center gap-2 transition-colors"
+                    disabled={togglingAll}
+                    onClick={async () => {
+                      setTogglingAll(true);
+                      try {
+                        await onToggleAll({
+                          is_checked: !allFilteredChecked,
+                          shop_bucket: activeBucket === 'All Shops' ? undefined : activeBucket,
+                          item_type: itemTypeFilter === 'all' ? undefined : itemTypeFilter,
+                        });
+                      } finally {
+                        setTogglingAll(false);
+                      }
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-lg hover:bg-[#FAF7F2] text-[13px] font-medium text-[#1C1A17] inline-flex items-center gap-2 transition-colors disabled:opacity-50"
                   >
                     <span
                       className={`w-4 h-4 rounded border flex items-center justify-center ${
@@ -1026,7 +1034,11 @@ export function ChecklistPage({
                           : 'bg-[#FFFFFF] border-[#D0C6B4]'
                       }`}
                     >
-                      {allFilteredChecked && <Check className="w-3 h-3" strokeWidth={2.5} />}
+                      {togglingAll ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        allFilteredChecked && <Check className="w-3 h-3" strokeWidth={2.5} />
+                      )}
                     </span>
                     <span>
                       {allFilteredChecked
@@ -1054,7 +1066,11 @@ export function ChecklistPage({
                     }}
                     className="h-9 px-3 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                   >
-                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    {bulkDeleting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.75} />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    )}
                     <span>
                       {bulkDeleting
                         ? 'Deleting…'

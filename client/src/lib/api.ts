@@ -105,17 +105,27 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     headers['X-Household-Id'] = householdId;
   }
 
+  const timeoutMs = url.startsWith('/api/chat') ? 30_000 : 15_000;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
   let response: Response;
   try {
     response = await fetch(fullUrl, {
       ...init,
       headers,
+      signal: init?.signal ?? controller.signal,
     });
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
     throw new ApiError(
-      'Unable to reach the OneStopMealPrep kitchen API. Make sure the local server is running on port 3001.',
+      isAbort
+        ? 'The kitchen server took too long to respond. Please try again.'
+        : 'Unable to reach the OneStopMealPrep kitchen API. You appear to be offline or the server is unreachable.',
       0,
     );
+  } finally {
+    window.clearTimeout(timer);
   }
 
   let payload: unknown = null;
@@ -358,6 +368,69 @@ export interface CreateRecipeInput {
 }
 
 export const api = {
+  async getBootstrap(): Promise<{
+    activeHouseholdId: string;
+    households: HouseholdInfo[];
+    pantry: PantryListResponse;
+    suggestions: RecipeSuggestion[];
+    profile: KitchenProfile;
+    mealPlan: MealPlanSlotWithRecipe[];
+    checklist: ChecklistResponse;
+    prep: PrepTask[];
+    settings: SettingsStatus;
+  }> {
+    const raw = await requestJson<{
+      activeHouseholdId: string;
+      households: HouseholdInfo[];
+      pantry: { items: PantryItem[]; summary: PantryListResponse['summary'] };
+      suggestions: Record<string, unknown>[];
+      profile: Record<string, unknown>;
+      mealPlan: Record<string, unknown>[];
+      checklist: {
+        items: Record<string, unknown>[];
+        totals: ChecklistResponse['totals'];
+        householdCatalog?: ChecklistResponse['householdCatalog'];
+      };
+      prep: Record<string, unknown>[];
+      settings: SettingsStatus;
+    }>('/api/bootstrap');
+
+    return {
+      activeHouseholdId: raw.activeHouseholdId,
+      households: raw.households ?? [],
+      pantry: {
+        items: raw.pantry?.items ?? [],
+        summary: raw.pantry?.summary ?? {
+          total: 0,
+          plenty: 0,
+          low: 0,
+          out: 0,
+          useSoon: 0,
+        },
+      },
+      suggestions: (raw.suggestions ?? []).map(normalizeRecipe),
+      profile: normalizeProfile(raw.profile ?? {}),
+      mealPlan: (raw.mealPlan ?? []).map(normalizeSlot),
+      checklist: {
+        items: (raw.checklist?.items ?? []).map(normalizeChecklistItem),
+        totals: raw.checklist?.totals ?? {
+          totalInr: 0,
+          remainingInr: 0,
+          totalCount: 0,
+          checkedCount: 0,
+          byBucket: {},
+        },
+        householdCatalog: raw.checklist?.householdCatalog ?? [],
+      },
+      prep: (raw.prep ?? []).map(normalizePrepTask),
+      settings: raw.settings ?? {
+        hasGeminiKey: false,
+        source: 'none',
+        model: 'gemini-4-hydrogen',
+      },
+    };
+  },
+
   getHealth(): Promise<HealthResponse> {
     return requestJson<HealthResponse>('/api/health');
   },

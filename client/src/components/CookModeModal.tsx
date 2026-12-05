@@ -5,6 +5,7 @@ import {
   Bell,
   Check,
   Clock,
+  Loader2,
   Minus,
   Pause,
   Play,
@@ -697,7 +698,11 @@ export function CookModeModal({
                   disabled={submittingFinish}
                   className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center gap-2 disabled:opacity-60 transition-colors"
                 >
-                  <Check className="w-4 h-4" strokeWidth={2} />
+                  {submittingFinish ? (
+                    <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                  ) : (
+                    <Check className="w-4 h-4" strokeWidth={2} />
+                  )}
                   <span>
                     {submittingFinish ? 'Updating Pantry…' : 'Confirm & Save Pantry'}
                   </span>

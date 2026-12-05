@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   CalendarDays,
   ChefHat,
@@ -10,6 +10,7 @@ import {
   ShoppingBasket,
   Timer,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { PantrySummary } from '../types/api';
@@ -80,6 +81,24 @@ export function LayoutShell({
   children,
 }: LayoutShellProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  useEffect(() => {
+    function handleOnline() {
+      setIsOnline(true);
+    }
+    function handleOffline() {
+      setIsOnline(false);
+    }
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -116,8 +135,8 @@ export function LayoutShell({
   return (
     <div className="min-h-[100dvh] bg-[#FAF7F2] text-[#1C1A17] flex flex-col">
       {/* Single-Row Top Header Navigation */}
-      <header className="sticky top-0 z-30 h-14 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E4DDD0] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-5 min-w-0">
+      <header className="sticky top-0 z-30 h-14 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E4DDD0] px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 lg:gap-3">
+        <div className="flex items-center gap-2 lg:gap-5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => onTabChange('cook-now')}
@@ -133,7 +152,7 @@ export function LayoutShell({
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1"
+            className="hidden md:flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -145,7 +164,7 @@ export function LayoutShell({
                   type="button"
                   onClick={() => onTabChange(item.key)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`h-8 px-3 rounded-lg inline-flex items-center gap-1.5 text-[13px] transition-colors whitespace-nowrap ${
+                  className={`h-8 px-2 lg:px-3 rounded-lg inline-flex items-center gap-1 lg:gap-1.5 text-[13px] transition-colors whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'bg-[#ECFCCB] text-[#365314] font-semibold'
                       : 'text-[#575148] hover:text-[#1C1A17] hover:bg-[#FAF7F2]'
@@ -155,7 +174,8 @@ export function LayoutShell({
                     className={`w-3.5 h-3.5 ${isActive ? 'text-[#4D7C0F]' : 'text-[#7A7267]'}`}
                     strokeWidth={1.75}
                   />
-                  <span>{item.label}</span>
+                  <span className="hidden lg:inline">{item.label}</span>
+                  <span className="lg:hidden">{item.shortLabel}</span>
                   {badge !== null && (
                     <span className="font-mono-data text-[11px] px-1.5 py-0.2 rounded-full bg-[#FFFFFF] border border-[#E4DDD0] text-[#575148]">
                       {badge}
@@ -225,6 +245,30 @@ export function LayoutShell({
 
       {/* Calm Centered Workspace */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-32 md:pb-12">
+        {(!isOnline || apiConnected === false) && (
+          <div
+            role="status"
+            className="mb-4 px-4 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#F5D07A] text-[#92400E] text-[12.5px] font-medium flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <WifiOff className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              <span>
+                {!isOnline
+                  ? 'You are offline — viewing saved kitchen data. Pantry & Shop List changes will sync when reconnected.'
+                  : 'Kitchen API is temporarily unreachable — showing saved data.'}
+              </span>
+            </div>
+            {offlineQueueCount > 0 && onFlushOfflineQueue && isOnline && (
+              <button
+                type="button"
+                onClick={onFlushOfflineQueue}
+                className="h-7 px-2.5 rounded-lg bg-[#FFFFFF] border border-[#F5D07A] text-[12px] font-semibold text-[#92400E]"
+              >
+                Sync Now ({offlineQueueCount})
+              </button>
+            )}
+          </div>
+        )}
         {/* Prominent Page-Level Search Bar */}
         <div className="mb-5">
           <div className="relative max-w-md">

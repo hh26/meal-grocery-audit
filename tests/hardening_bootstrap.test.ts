@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import request from 'supertest';
+import { createApp, type AppInstance } from '../server/src/app.js';
+
+describe('OneStopMealPrep — Bootstrap & Offline Chat Quick Commands', () => {
+  let instance: AppInstance;
+  const originalGeminiKey = process.env.GEMINI_API_KEY;
+  const originalEncKey = process.env.SETTINGS_ENCRYPTION_KEY;
+
+  before(() => {
+    delete process.env.GEMINI_API_KEY;
+    process.env.SETTINGS_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    instance = createApp(':memory:');
+  });
+
+  after(() => {
+    if (originalGeminiKey === undefined) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = originalGeminiKey;
+    }
+    if (originalEncKey === undefined) {
+      delete process.env.SETTINGS_ENCRYPTION_KEY;
+    } else {
+      process.env.SETTINGS_ENCRYPTION_KEY = originalEncKey;
+    }
+    instance.db.close();
+  });
+
+  it('GET /api/bootstrap returns full workspace payload scoped to active household', async () => {
+    await request(instance.app)
+      .post('/api/pantry')
+      .set('x-test-user-id', 'bootstrap-user-1')
+      .send({
+        name: 'Bootstrap Paneer',
+        category: 'Sabzi & Herbs',
+        shop_bucket: 'Sabzi Mandi',
+        status: 'plenty',
+      })
+      .expect(201);
+
+    const res = await request(instance.app)
+      .get('/api/bootstrap')
+      .set('x-test-user-id', 'bootstrap-user-1')
+      .expect(200);
+
+    assert.ok(res.body.activeHouseholdId);
+    assert.ok(Array.isArray(res.body.households));
+    assert.equal(res.body.households.length, 1);
+    assert.equal(res.body.pantry.items.length, 1);
+    assert.equal(res.body.pantry.items[0].name, 'Bootstrap Paneer');
+    assert.equal(res.body.pantry.summary.plenty, 1);
+    assert.ok(Array.isArray(res.body.suggestions));
+    assert.ok(res.body.suggestions.length >= 30);
+    assert.ok(res.body.profile);
+    assert.ok(res.body.mealPlan);
+    assert.ok(res.body.checklist);
+    assert.ok(res.body.prep);
+    assert.ok(res.body.settings);
+
+    // Cross-household header must be rejected
+    await request(instance.app)
+      .get('/api/bootstrap')
+      .set('x-test-user-id', 'bootstrap-user-2')
+      .set('x-household-id', res.body.activeHouseholdId)
+      .expect(403);
+  });
+
+  it('POST /api/chat supports /add and /cook quick commands in offline mode without Gemini API key', async () => {
+    const addRes = await request(instance.app)
+      .post('/api/chat')
+      .set('x-test-user-id', 'offline-chat-user')
+      .send({ message: '/add 1L milk, bhindi' })
+      .expect(200);
+
+    assert.equal(addRes.body.mode, 'offline');
+    assert.equal(addRes.body.mutated?.checklist, true);
+    assert.match(addRes.body.reply.content, /added/i);
+    assert.ok(Array.isArray(addRes.body.reply.actions) && addRes.body.reply.actions.length >= 1);
+
+    const checklistRes = await request(instance.app)
+      .get('/api/checklist')
+      .set('x-test-user-id', 'offline-chat-user')
+      .expect(200);
+    const names = checklistRes.body.items.map((item: { ingredient_name?: string }) =>
+      String(item.ingredient_name ?? '').toLowerCase()
+    );
+    assert.ok(names.some((n: string) => n.includes('milk')));
+    assert.ok(names.some((n: string) => n.includes('bhindi')));
+
+    const cookRes = await request(instance.app)
+      .post('/api/chat')
+      .set('x-test-user-id', 'offline-chat-user')
+      .send({ message: '/cook' })
+      .expect(200);
+
+    assert.equal(cookRes.body.mode, 'offline');
+    assert.ok(typeof cookRes.body.reply?.content === 'string' && cookRes.body.reply.content.length > 0);
+  });
+});
