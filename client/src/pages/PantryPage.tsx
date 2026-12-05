@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   Clock,
+  Loader2,
   MoreHorizontal,
   PackagePlus,
   Plus,
@@ -483,47 +484,62 @@ export function PantryPage({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 relative">
-          <button
-            type="button"
-            onClick={() => setAddOpen((prev) => !prev)}
-            aria-expanded={addOpen}
-            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-          >
-            {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
-            <span>{addOpen ? 'Close' : 'Add Item'}</span>
-          </button>
-
-          <div className="relative">
+          {stockingDabba && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#ECFCCB] border border-[#BEF264] text-[12px] font-medium text-[#365314]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4D7C0F]" strokeWidth={2} />
+              <span>Stocking…</span>
+            </span>
+          )}
             <button
               type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label="More pantry actions"
-              aria-expanded={menuOpen}
-              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
+              onClick={() => setAddOpen((prev) => !prev)}
+              aria-expanded={addOpen}
+              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
-              <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+              {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
+              <span>{addOpen ? 'Close' : 'Add Item'}</span>
             </button>
 
-            {menuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setMenuOpen(false)}
-                  aria-hidden="true"
-                />
-                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
-                  <button
-                    type="button"
-                    disabled={stockingDabba}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void handleStockDabba();
-                    }}
-                    className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2 disabled:opacity-50"
-                  >
-                    <PackagePlus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
-                    <span>{stockingDabba ? 'Stocking Spice Box…' : 'Stock Masala Dabba (14)'}</span>
-                  </button>
+            <div className="relative">
+              <button
+                type="button"
+                disabled={stockingDabba}
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-label="More pantry actions"
+                aria-expanded={menuOpen}
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {stockingDabba ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#4D7C0F]" strokeWidth={1.75} />
+                ) : (
+                  <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+                )}
+              </button>
+
+              {menuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-10"
+                    onClick={() => setMenuOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1.5 z-20 text-[13px]">
+                    <button
+                      type="button"
+                      disabled={stockingDabba}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void handleStockDabba();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {stockingDabba ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4D7C0F]" strokeWidth={1.75} />
+                      ) : (
+                        <PackagePlus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+                      )}
+                      <span>{stockingDabba ? 'Stocking Spice Box…' : 'Stock Masala Dabba (14)'}</span>
+                    </button>
                   {onBulkUpload && (
                     <button
                       type="button"

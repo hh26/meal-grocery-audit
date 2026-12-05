@@ -554,6 +554,12 @@ export function ChecklistPage({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 relative">
+          {syncing && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#ECFCCB] border border-[#BEF264] text-[12px] font-medium text-[#365314]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4D7C0F]" strokeWidth={2} />
+              <span>Syncing…</span>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setAddOpen((prev) => !prev)}
@@ -567,12 +573,17 @@ export function ChecklistPage({
           <div className="relative">
             <button
               type="button"
+              disabled={syncing || completing || copying}
               onClick={() => setMenuOpen((prev) => !prev)}
               aria-label="More shopping list actions"
               aria-expanded={menuOpen}
-              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] flex items-center justify-center transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+              {syncing || completing || copying ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#4D7C0F]" strokeWidth={1.75} />
+              ) : (
+                <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+              )}
             </button>
 
             {menuOpen && (
@@ -592,7 +603,11 @@ export function ChecklistPage({
                     }}
                     className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2 disabled:opacity-50"
                   >
-                    <ListPlus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+                    {syncing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4D7C0F]" strokeWidth={1.75} />
+                    ) : (
+                      <ListPlus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+                    )}
                     <span>{syncing ? 'Syncing…' : 'Sync from Plan & Low Stock'}</span>
                   </button>
                   <button
