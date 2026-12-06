@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ChefHat,
   Flame,
+  Home,
   LogOut,
   Package,
   Search,
@@ -16,6 +17,7 @@ import {
 import type { PantrySummary } from '../types/api';
 
 export type ActiveTab =
+  | 'home'
   | 'cook-now'
   | 'pantry'
   | 'meal-plan'
@@ -51,6 +53,7 @@ const NAV_ITEMS: Array<{
   shortLabel: string;
   icon: typeof Flame;
 }> = [
+  { key: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
   { key: 'cook-now', label: 'Cook Now', shortLabel: 'Cook', icon: Flame },
   { key: 'pantry', label: 'Pantry', shortLabel: 'Pantry', icon: Package },
   { key: 'meal-plan', label: 'Meal Plan', shortLabel: 'Plan', icon: CalendarDays },
@@ -117,7 +120,7 @@ export function LayoutShell({
       }
 
       const idx = Number(e.key) - 1;
-      if (idx >= 0 && idx < NAV_ITEMS.length && e.key >= '1' && e.key <= '5') {
+      if (idx >= 0 && idx < NAV_ITEMS.length && e.key >= '1' && e.key <= '6') {
         e.preventDefault();
         onTabChange(NAV_ITEMS[idx].key);
       }
@@ -139,13 +142,13 @@ export function LayoutShell({
         <div className="flex items-center gap-2 lg:gap-5 min-w-0 flex-1">
           <button
             type="button"
-            onClick={() => onTabChange('cook-now')}
+            onClick={() => onTabChange('home')}
             className="flex items-center gap-2 shrink-0 text-left"
           >
             <span className="w-7 h-7 rounded-lg bg-[#4D7C0F] text-[#FAF7F2] flex items-center justify-center">
               <ChefHat className="w-4 h-4" strokeWidth={1.75} />
             </span>
-            <span className="font-display font-semibold text-[15px] tracking-[-0.02em] text-[#1C1A17] hidden sm:inline">
+            <span className="font-display font-semibold text-[15px] tracking-[-0.02em] text-[#1C1A17] hidden sm:inline md:hidden lg:inline">
               OneStopMealPrep
             </span>
           </button>
@@ -282,15 +285,17 @@ export function LayoutShell({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={
-                activeTab === 'cook-now'
-                  ? 'Search dishes or ingredients…'
-                  : activeTab === 'meal-plan'
-                    ? 'Find dishes in your meal plan…'
-                    : activeTab === 'shop-list'
-                      ? 'Search shopping checklist…'
-                      : activeTab === 'meal-prep'
-                        ? 'Search meal prep tasks…'
-                        : 'Search pantry items…'
+                activeTab === 'home'
+                  ? 'Search today’s kitchen…'
+                  : activeTab === 'cook-now'
+                    ? 'Search dishes or ingredients…'
+                    : activeTab === 'meal-plan'
+                      ? 'Find dishes in your meal plan…'
+                      : activeTab === 'shop-list'
+                        ? 'Search shopping checklist…'
+                        : activeTab === 'meal-prep'
+                          ? 'Search meal prep tasks…'
+                          : 'Search pantry items…'
               }
               aria-label="Search current tab"
               className="w-full h-10 pl-10 pr-12 rounded-xl bg-[#FFFFFF] border border-[#D0C6B4] shadow-[0_1px_2px_rgba(28,26,23,0.04)] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none transition-colors"
@@ -321,7 +326,7 @@ export function LayoutShell({
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-t border-[#E4DDD0] grid grid-cols-5 px-1 py-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-t border-[#E4DDD0] grid grid-cols-6 px-1 py-1"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

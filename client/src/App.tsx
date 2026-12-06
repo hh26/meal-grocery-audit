@@ -25,6 +25,7 @@ import {
   CookNowPage,
   type CookFilterKey,
 } from './pages/CookNowPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { MealPlanPage } from './pages/MealPlanPage';
 import { PantryPage, type PantryStatusFilter } from './pages/PantryPage';
 import { PrepPage } from './pages/PrepPage';
@@ -143,7 +144,7 @@ function coerceCategory(raw: string): PantryCategory {
 
 export function App() {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<ActiveTab>('cook-now');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
 
@@ -1223,6 +1224,30 @@ export function App() {
         </div>
       )}
 
+      {activeTab === 'home' && (
+        <DashboardPage
+          householdName={activeHousehold?.name}
+          loading={pantryLoading || recipesLoading || mealPlanLoading}
+          searchQuery={searchQuery}
+          summary={summary}
+          pantryItems={pantryItems}
+          suggestions={allRecipes}
+          mealPlanSlots={mealPlanSlots}
+          checklistData={checklistData}
+          prepTasks={prepTasks}
+          onNavigate={setActiveTab}
+          onSelectRecipe={handleSelectRecipe}
+          onStartCookMode={handleStartCookMode}
+          onToggleChecklist={async (item) => {
+            await handleUpdateChecklistItem(item.id, { is_checked: !item.is_checked });
+          }}
+          onSyncChecklist={handleSyncChecklist}
+          onTogglePrep={(task) => handleTogglePrepTask(task.id, !task.is_done)}
+          onOpenCopilot={() => setCopilotOpen(true)}
+          onJumpToUseSoon={handleJumpToUseSoon}
+        />
+      )}
+
       {activeTab === 'cook-now' && (
         <CookNowPage
           suggestions={filteredSuggestions}
@@ -1357,7 +1382,8 @@ export function App() {
         />
       )}
 
-      {(activeTab === 'pantry' ||
+      {(activeTab === 'home' ||
+        activeTab === 'pantry' ||
         activeTab === 'shop-list' ||
         activeTab === 'meal-prep') && (
         <RecipePreviewDrawer
