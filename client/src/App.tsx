@@ -1246,9 +1246,6 @@ export function App() {
           onDeleteRecipe={handleDeleteRecipe}
           onToggleFavorite={handleToggleFavoriteRecipe}
           onGoToPantry={() => setActiveTab('pantry')}
-          onStockMasalaDabba={async () => {
-            await handleStockMasalaDabba();
-          }}
           onRetry={() => {
             void refreshPantry();
             void refreshSuggestions();

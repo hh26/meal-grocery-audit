@@ -7,7 +7,6 @@ import {
   Flame,
   Heart,
   MoreHorizontal,
-  PackagePlus,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -61,7 +60,6 @@ interface CookNowPageProps {
   onDeleteRecipe?: (id: number) => Promise<void>;
   onToggleFavorite?: (recipe: RecipeSuggestion) => Promise<void>;
   onGoToPantry: () => void;
-  onStockMasalaDabba: () => Promise<void>;
   onRetry: () => void;
   onAddRecipe?: () => void;
   onBulkUpload?: () => void;
@@ -117,7 +115,6 @@ export function CookNowPage({
   onDeleteRecipe,
   onToggleFavorite,
   onGoToPantry,
-  onStockMasalaDabba,
   onRetry,
   onAddRecipe,
   onBulkUpload,
@@ -130,7 +127,6 @@ export function CookNowPage({
   const [dishRoleFilter, setDishRoleFilter] = useState<'all' | 'main' | 'side'>('all');
   const [favBusyId, setFavBusyId] = useState<number | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [stockingDabba, setStockingDabba] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -205,16 +201,6 @@ export function CookNowPage({
     () => visibleSuggestions.filter((r) => r.canCookNow).length,
     [visibleSuggestions],
   );
-
-  async function handleStockDabba() {
-    setMenuOpen(false);
-    setStockingDabba(true);
-    try {
-      await onStockMasalaDabba();
-    } finally {
-      setStockingDabba(false);
-    }
-  }
 
   return (
     <div className="space-y-5">
@@ -303,15 +289,6 @@ export function CookNowPage({
                     >
                       <ArrowRight className="w-3.5 h-3.5 text-[#575148]" strokeWidth={1.75} />
                       <span>Update Pantry</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={stockingDabba}
-                      onClick={handleStockDabba}
-                      className="w-full px-3.5 py-2 text-left text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center gap-2 disabled:opacity-50"
-                    >
-                      <PackagePlus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
-                      <span>{stockingDabba ? 'Stocking Spice Box…' : 'Stock Masala Dabba'}</span>
                     </button>
                     {onBulkUpload && (
                       <button
