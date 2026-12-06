@@ -1,35 +1,51 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, KeyRound, Settings, Trash2, X } from 'lucide-react';
-import type { SettingsStatus } from '../types/api';
+import { Bell, Check, KeyRound, Loader2, Settings, Trash2, X } from 'lucide-react';
+import type { ReminderSettings, SettingsStatus } from '../types/api';
 
 interface SettingsModalProps {
   open: boolean;
   status: SettingsStatus;
+  reminderSettings?: ReminderSettings;
   onClose: () => void;
   onSaveApiKey: (apiKey: string) => Promise<void>;
+  onSaveReminderSettings?: (patch: Partial<ReminderSettings>) => Promise<void>;
 }
 
 export function SettingsModal({
   open,
   status,
+  reminderSettings,
   onClose,
   onSaveApiKey,
+  onSaveReminderSettings,
 }: SettingsModalProps) {
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [keyMessage, setKeyMessage] = useState<string | null>(null);
   const [keyError, setKeyError] = useState<string | null>(null);
 
+  const [remEnabled, setRemEnabled] = useState(reminderSettings?.enabled ?? false);
+  const [remEmail, setRemEmail] = useState(reminderSettings?.email ?? '');
+  const [remTime, setRemTime] = useState(reminderSettings?.time ?? '07:30');
+  const [savingRem, setSavingRem] = useState(false);
+  const [remMessage, setRemMessage] = useState<string | null>(null);
+  const [remError, setRemError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
     setKeyMessage(null);
     setKeyError(null);
+    setRemMessage(null);
+    setRemError(null);
+    setRemEnabled(reminderSettings?.enabled ?? false);
+    setRemEmail(reminderSettings?.email ?? '');
+    setRemTime(reminderSettings?.time ?? '07:30');
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, reminderSettings]);
 
   if (!open) return null;
 
@@ -183,6 +199,92 @@ export function SettingsModal({
               </p>
             )}
           </section>
+
+          {onSaveReminderSettings && (
+            <section className="pt-5 border-t border-[#E4DDD0] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+                  <h3 className="font-display font-semibold text-[17px] text-[#1C1A17]">
+                    Morning Reminder Digest
+                  </h3>
+                </div>
+                <label className="inline-flex items-center gap-2 cursor-pointer text-[13px] font-medium text-[#1C1A17]">
+                  <input
+                    type="checkbox"
+                    checked={remEnabled}
+                    onChange={(e) => setRemEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-[#4D7C0F]"
+                  />
+                  <span>Enable daily digest</span>
+                </label>
+              </div>
+
+              <p className="text-[13px] text-[#575148]">
+                Summarize today&apos;s meals, due tasks, meal prep, and shopping list every morning.
+              </p>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSavingRem(true);
+                  setRemMessage(null);
+                  setRemError(null);
+                  try {
+                    await onSaveReminderSettings({
+                      enabled: remEnabled,
+                      email: remEmail.trim(),
+                      time: remTime,
+                    });
+                    setRemMessage('Morning digest preferences saved.');
+                  } catch (err) {
+                    setRemError(
+                      err instanceof Error ? err.message : 'Could not save reminder settings.',
+                    );
+                  } finally {
+                    setSavingRem(false);
+                  }
+                }}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+              >
+                <input
+                  type="email"
+                  value={remEmail}
+                  onChange={(e) => setRemEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  aria-label="Digest email address"
+                  className="sm:col-span-6 h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                />
+                <input
+                  type="time"
+                  value={remTime}
+                  onChange={(e) => setRemTime(e.target.value)}
+                  aria-label="Preferred morning time"
+                  className="sm:col-span-3 h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingRem}
+                  className="sm:col-span-3 h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors"
+                >
+                  {savingRem && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{savingRem ? 'Saving…' : 'Save Digest'}</span>
+                </button>
+              </form>
+
+              {remMessage && (
+                <p className="text-[13px] text-[#365314] flex items-center gap-1.5">
+                  <Check className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>{remMessage}</span>
+                </p>
+              )}
+              {remError && (
+                <p className="text-[13px] text-[#B91C1C]" role="alert">
+                  {remError}
+                </p>
+              )}
+            </section>
+          )}
         </div>
       </div>
     </div>

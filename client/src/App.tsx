@@ -28,7 +28,7 @@ import {
 import { DashboardPage } from './pages/DashboardPage';
 import { MealPlanPage } from './pages/MealPlanPage';
 import { PantryPage, type PantryStatusFilter } from './pages/PantryPage';
-import { PrepPage } from './pages/PrepPage';
+import { TasksPage } from './pages/TasksPage';
 import {
   ApiError,
   api,
@@ -50,7 +50,9 @@ import type {
   ChatMessage,
   ChatMode,
   ChecklistResponse,
+  CreateHouseholdTaskInput,
   DayOfWeek,
+  HouseholdTask,
   KitchenProfile,
   MarkRecipeCookedInput,
   MealPlanSlotWithRecipe,
@@ -62,10 +64,12 @@ import type {
   PrepTask,
   RecipeIngredient,
   RecipeSuggestion,
+  ReminderSettings,
   SettingsStatus,
   ShopBucket,
   ShopLabels,
   UpdateChecklistItemInput,
+  UpdateHouseholdTaskInput,
   UpdateKitchenProfileInput,
   UpdateMealPlanSlotInput,
   UpsertPantryInput,
@@ -182,10 +186,16 @@ export function App() {
   const [checklistBucket, setChecklistBucket] =
     useState<ChecklistBucketFilter>('All Shops');
 
-  // V4 Meal Prep & Cook Mode state
+  // V4 Meal Prep, Household Tasks & Cook Mode state
   const [prepTasks, setPrepTasks] = useState<PrepTask[]>([]);
   const [prepLoading, setPrepLoading] = useState(true);
   const [prepError, setPrepError] = useState<string | null>(null);
+  const [householdTasks, setHouseholdTasks] = useState<HouseholdTask[]>([]);
+  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>({
+    enabled: false,
+    email: '',
+    time: '07:30',
+  });
   const [cookModeRecipe, setCookModeRecipe] = useState<RecipeSuggestion | null>(null);
 
   // V5 AI Co-pilot, Settings & Custom Shop Names state
@@ -482,6 +492,8 @@ export function App() {
       setChecklistError(null);
       setPrepTasks(boot.prep);
       setPrepError(null);
+      setHouseholdTasks(boot.tasks);
+      setReminderSettings(boot.reminderSettings);
       setSettingsStatus(boot.settings);
       if (boot.settings.shopLabels) {
         const normalized = normalizeShopLabels(boot.settings.shopLabels);
@@ -882,6 +894,51 @@ export function App() {
     }
   }
 
+  async function refreshTasks() {
+    try {
+      const res = await api.getTasks();
+      setHouseholdTasks(res.tasks);
+    } catch {
+      // keep existing tasks
+    }
+  }
+
+  async function handleCreateTask(input: CreateHouseholdTaskInput) {
+    const res = await api.createTask(input);
+    setHouseholdTasks((prev) => [res.task, ...prev]);
+    showToast('Task added.', 'success');
+  }
+
+  async function handleUpdateTask(id: number, patch: UpdateHouseholdTaskInput) {
+    const res = await api.updateTask(id, patch);
+    setHouseholdTasks((prev) => {
+      const mapped = prev.map((t) => (t.id === id ? res.task : t));
+      return res.nextTask ? [res.nextTask, ...mapped] : mapped;
+    });
+    if (res.nextTask) {
+      showToast(`Scheduled next occurrence for ${res.nextTask.due_date}.`, 'info');
+    }
+  }
+
+  async function handleDeleteTask(id: number) {
+    await api.deleteTask(id);
+    setHouseholdTasks((prev) => prev.filter((t) => t.id !== id));
+    showToast('Task deleted.', 'info');
+  }
+
+  async function handleBulkDeleteTasks(ids: number[]) {
+    const res = await api.bulkDeleteTasks(ids);
+    const idSet = new Set(ids);
+    setHouseholdTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+    showToast(`Deleted ${res.deletedCount} task(s).`, 'info');
+  }
+
+  async function handleSaveReminderSettings(patch: Partial<ReminderSettings>) {
+    const updated = await api.updateReminderSettings(patch);
+    setReminderSettings(updated);
+    showToast('Morning digest settings saved.', 'success');
+  }
+
   function handleOpenRecipeByTitle(recipeTitle: string) {
     const lower = recipeTitle.trim().toLowerCase();
     const match = allRecipes.find(
@@ -1124,7 +1181,9 @@ export function App() {
     0,
     checklistData.totals.totalCount - checklistData.totals.checkedCount,
   );
-  const prepRemainingCount = prepTasks.filter((t) => !t.is_done).length;
+  const prepRemainingCount =
+    prepTasks.filter((t) => !t.is_done).length +
+    householdTasks.filter((t) => !t.is_done).length;
   const activeHousehold =
     households.find((h) => h.id === activeHouseholdId) ?? households[0];
 
@@ -1235,6 +1294,7 @@ export function App() {
           mealPlanSlots={mealPlanSlots}
           checklistData={checklistData}
           prepTasks={prepTasks}
+          householdTasks={householdTasks}
           onNavigate={setActiveTab}
           onSelectRecipe={handleSelectRecipe}
           onStartCookMode={handleStartCookMode}
@@ -1243,6 +1303,8 @@ export function App() {
           }}
           onSyncChecklist={handleSyncChecklist}
           onTogglePrep={(task) => handleTogglePrepTask(task.id, !task.is_done)}
+          onToggleHouseholdTask={(task) => handleUpdateTask(task.id, { is_done: !task.is_done })}
+          onLoadMorningDigest={() => api.getMorningDigest()}
           onOpenCopilot={() => setCopilotOpen(true)}
           onJumpToUseSoon={handleJumpToUseSoon}
         />
@@ -1367,17 +1429,23 @@ export function App() {
         />
       )}
 
-      {activeTab === 'meal-prep' && (
-        <PrepPage
-          tasks={prepTasks}
+      {activeTab === 'tasks' && (
+        <TasksPage
+          householdTasks={householdTasks}
+          prepTasks={prepTasks}
           loading={prepLoading}
           error={prepError}
           searchQuery={searchQuery}
+          onCreateTask={handleCreateTask}
+          onUpdateTask={handleUpdateTask}
+          onDeleteTask={handleDeleteTask}
+          onBulkDeleteTasks={handleBulkDeleteTasks}
           onGeneratePrepPlan={handleGeneratePrepPlan}
-          onToggleTask={handleTogglePrepTask}
+          onTogglePrepTask={handleTogglePrepTask}
           onOpenRecipeByTitle={handleOpenRecipeByTitle}
           onRetry={() => {
             void refreshPrepTasks();
+            void refreshTasks();
           }}
         />
       )}
@@ -1385,7 +1453,7 @@ export function App() {
       {(activeTab === 'home' ||
         activeTab === 'pantry' ||
         activeTab === 'shop-list' ||
-        activeTab === 'meal-prep') && (
+        activeTab === 'tasks') && (
         <RecipePreviewDrawer
           recipe={selectedRecipe}
           loading={selectedRecipeLoading}
@@ -1417,8 +1485,10 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         status={settingsStatus}
+        reminderSettings={reminderSettings}
         onClose={() => setSettingsOpen(false)}
         onSaveApiKey={handleSaveApiKey}
+        onSaveReminderSettings={handleSaveReminderSettings}
       />
 
       <AddRecipeModal

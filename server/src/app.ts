@@ -16,7 +16,9 @@ import { createPantryRouter } from './routes/pantry.js';
 import { createPrepRouter } from './routes/prep.js';
 import { createProfileRouter } from './routes/profile.js';
 import { createRecipesRouter } from './routes/recipes.js';
+import { createRemindersRouter } from './routes/reminders.js';
 import { createSettingsRouter } from './routes/settings.js';
+import { createTasksRouter } from './routes/tasks.js';
 
 export interface AppInstance {
   app: express.Express;
@@ -129,6 +131,8 @@ export function createApp(dbPath?: string): AppInstance {
   app.use('/api/meal-plan', createMealPlanRouter(dbClient));
   app.use('/api/checklist', createChecklistRouter(dbClient));
   app.use('/api/prep', createPrepRouter(dbClient));
+  app.use('/api/tasks', createTasksRouter(dbClient));
+  app.use('/api/reminders', createRemindersRouter(dbClient));
   app.use('/api/chat', createChatRouter(dbClient));
   app.use('/api/settings', createSettingsRouter(dbClient));
 

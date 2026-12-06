@@ -5,8 +5,10 @@ import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { getMealPlan, getProfile } from '../services/mealPlanService.js';
 import { scoreRecipes } from '../services/pantryMatchService.js';
 import { getPrepTasks } from '../services/prepService.js';
+import { getReminderSettings } from '../services/reminderService.js';
 import { getSettingsStatus } from '../services/settingsService.js';
 import { getChecklist } from '../services/shopSyncService.js';
+import { getTasks } from '../services/tasksService.js';
 import type { PantrySummary } from '../types.js';
 import { asyncRoute } from '../utils/asyncRoute.js';
 
@@ -42,6 +44,8 @@ export function createBootstrapRouter(db: DbClient): Router {
         mealPlan,
         checklist,
         prep,
+        tasks,
+        reminderSettings,
         settings,
       ] = await Promise.all([
         db.queryAll<{
@@ -72,6 +76,8 @@ export function createBootstrapRouter(db: DbClient): Router {
         getMealPlan(db, householdId),
         getChecklist(db, householdId),
         getPrepTasks(db, householdId),
+        getTasks(db, householdId),
+        getReminderSettings(db, householdId),
         getSettingsStatus(db, householdId),
       ]);
 
@@ -89,6 +95,8 @@ export function createBootstrapRouter(db: DbClient): Router {
         mealPlan,
         checklist,
         prep,
+        tasks,
+        reminderSettings,
         settings,
       });
     }),

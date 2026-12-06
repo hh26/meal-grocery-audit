@@ -187,6 +187,24 @@ ALTER TABLE prep_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chat_history ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS household_tasks (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  household_id UUID NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Chores'
+    CHECK (category IN ('Chores','Bills & Utilities','Errands','Home Maintenance','Meal Prep')),
+  due_date TEXT DEFAULT NULL,
+  recurrence TEXT NOT NULL DEFAULT 'none'
+    CHECK (recurrence IN ('none','daily','weekly','monthly')),
+  notes TEXT NOT NULL DEFAULT '',
+  is_done INTEGER NOT NULL DEFAULT 0,
+  completed_at TIMESTAMPTZ DEFAULT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_household_tasks_household ON household_tasks(household_id);
+ALTER TABLE household_tasks ENABLE ROW LEVEL SECURITY;
+
 -- Policies
 DROP POLICY IF EXISTS households_member_read ON households;
 CREATE POLICY households_member_read ON households
@@ -210,7 +228,8 @@ BEGIN
     'household_catalog',
     'prep_tasks',
     'app_settings',
-    'chat_history'
+    'chat_history',
+    'household_tasks'
   ]
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS %I_household_isolation ON %I', tbl, tbl);

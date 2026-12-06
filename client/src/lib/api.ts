@@ -8,12 +8,15 @@ import type {
   ChecklistItem,
   ChecklistResponse,
   ChecklistSource,
+  CreateHouseholdTaskInput,
   DayOfWeek,
   HealthResponse,
+  HouseholdTask,
   KitchenProfile,
   MarkRecipeCookedInput,
   MealPlanSlotWithRecipe,
   MealType,
+  MorningDigest,
   PantryItem,
   PantryListResponse,
   PatchPantryInput,
@@ -23,10 +26,12 @@ import type {
   RecipePrepTask,
   RecipeStep,
   RecipeSuggestion,
+  ReminderSettings,
   SettingsStatus,
   ShopBucket,
   ShopLabels,
   UpdateChecklistItemInput,
+  UpdateHouseholdTaskInput,
   UpdateKitchenProfileInput,
   UpdateMealPlanSlotInput,
   UpsertPantryInput,
@@ -377,6 +382,8 @@ export const api = {
     mealPlan: MealPlanSlotWithRecipe[];
     checklist: ChecklistResponse;
     prep: PrepTask[];
+    tasks: HouseholdTask[];
+    reminderSettings: ReminderSettings;
     settings: SettingsStatus;
   }> {
     const raw = await requestJson<{
@@ -392,6 +399,8 @@ export const api = {
         householdCatalog?: ChecklistResponse['householdCatalog'];
       };
       prep: Record<string, unknown>[];
+      tasks?: HouseholdTask[];
+      reminderSettings?: ReminderSettings;
       settings: SettingsStatus;
     }>('/api/bootstrap');
 
@@ -423,6 +432,8 @@ export const api = {
         householdCatalog: raw.checklist?.householdCatalog ?? [],
       },
       prep: (raw.prep ?? []).map(normalizePrepTask),
+      tasks: raw.tasks ?? [],
+      reminderSettings: raw.reminderSettings ?? { enabled: false, email: '', time: '07:30' },
       settings: raw.settings ?? {
         hasGeminiKey: false,
         source: 'none',
@@ -1006,6 +1017,55 @@ export const api = {
   deleteHousehold(id: string): Promise<{ deleted: true; id: string }> {
     return requestJson<{ deleted: true; id: string }>(`/api/households/${id}`, {
       method: 'DELETE',
+    });
+  },
+
+  getTasks(): Promise<{ tasks: HouseholdTask[] }> {
+    return requestJson<{ tasks: HouseholdTask[] }>('/api/tasks');
+  },
+
+  createTask(input: CreateHouseholdTaskInput): Promise<{ task: HouseholdTask }> {
+    return requestJson<{ task: HouseholdTask }>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateTask(
+    id: number,
+    patch: UpdateHouseholdTaskInput,
+  ): Promise<{ task: HouseholdTask; nextTask: HouseholdTask | null }> {
+    return requestJson<{ task: HouseholdTask; nextTask: HouseholdTask | null }>(
+      `/api/tasks/${id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    );
+  },
+
+  deleteTask(id: number): Promise<{ deleted: true }> {
+    return requestJson<{ deleted: true }>(`/api/tasks/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  bulkDeleteTasks(ids: number[]): Promise<{ deletedCount: number }> {
+    return requestJson<{ deletedCount: number }>('/api/tasks/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+  },
+
+  getMorningDigest(date?: string): Promise<MorningDigest> {
+    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+    return requestJson<MorningDigest>(`/api/reminders/digest${qs}`);
+  },
+
+  updateReminderSettings(patch: Partial<ReminderSettings>): Promise<ReminderSettings> {
+    return requestJson<ReminderSettings>('/api/reminders/settings', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
     });
   },
 };

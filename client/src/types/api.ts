@@ -330,6 +330,68 @@ export interface SettingsStatus {
   shopLabels?: ShopLabels;
 }
 
+export type TaskCategory =
+  | 'Chores'
+  | 'Bills & Utilities'
+  | 'Errands'
+  | 'Home Maintenance'
+  | 'Meal Prep';
+
+export type TaskRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+
+export interface HouseholdTask {
+  id: number;
+  title: string;
+  category: TaskCategory;
+  due_date: string | null;
+  recurrence: TaskRecurrence;
+  notes: string;
+  is_done: boolean;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface CreateHouseholdTaskInput {
+  title: string;
+  category?: TaskCategory;
+  due_date?: string | null;
+  recurrence?: TaskRecurrence;
+  notes?: string;
+}
+
+export interface UpdateHouseholdTaskInput {
+  title?: string;
+  category?: TaskCategory;
+  due_date?: string | null;
+  recurrence?: TaskRecurrence;
+  notes?: string;
+  is_done?: boolean;
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  email: string;
+  time: string;
+}
+
+export interface MorningDigest {
+  date: string;
+  weekday: DayOfWeek;
+  dueTasks: HouseholdTask[];
+  pendingPrepTasks: PrepTask[];
+  todaysMeals: Array<{
+    meal_type: MealType;
+    title: string;
+    is_cooked: boolean;
+  }>;
+  shopSummary: {
+    uncheckedCount: number;
+    remainingInr: number;
+  };
+  plainText: string;
+  whatsappText: string;
+}
+
 
 
 

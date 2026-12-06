@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   CalendarDays,
+  CheckSquare,
   ChefHat,
   Flame,
   Home,
@@ -9,7 +10,6 @@ import {
   Search,
   Settings,
   ShoppingBasket,
-  Timer,
   Users,
   WifiOff,
   X,
@@ -22,7 +22,7 @@ export type ActiveTab =
   | 'pantry'
   | 'meal-plan'
   | 'shop-list'
-  | 'meal-prep';
+  | 'tasks';
 
 interface LayoutShellProps {
   activeTab: ActiveTab;
@@ -58,7 +58,7 @@ const NAV_ITEMS: Array<{
   { key: 'pantry', label: 'Pantry', shortLabel: 'Pantry', icon: Package },
   { key: 'meal-plan', label: 'Meal Plan', shortLabel: 'Plan', icon: CalendarDays },
   { key: 'shop-list', label: 'Shop List', shortLabel: 'Shop', icon: ShoppingBasket },
-  { key: 'meal-prep', label: 'Meal Prep', shortLabel: 'Prep', icon: Timer },
+  { key: 'tasks', label: 'Tasks', shortLabel: 'Tasks', icon: CheckSquare },
 ];
 
 export function LayoutShell({
@@ -131,7 +131,7 @@ export function LayoutShell({
 
   function getBadgeCount(tab: ActiveTab): number | null {
     if (tab === 'shop-list' && shopRemainingCount > 0) return shopRemainingCount;
-    if (tab === 'meal-prep' && prepRemainingCount > 0) return prepRemainingCount;
+    if (tab === 'tasks' && prepRemainingCount > 0) return prepRemainingCount;
     return null;
   }
 
@@ -293,8 +293,8 @@ export function LayoutShell({
                       ? 'Find dishes in your meal plan…'
                       : activeTab === 'shop-list'
                         ? 'Search shopping checklist…'
-                        : activeTab === 'meal-prep'
-                          ? 'Search meal prep tasks…'
+                        : activeTab === 'tasks'
+                          ? 'Search tasks & meal prep…'
                           : 'Search pantry items…'
               }
               aria-label="Search current tab"

@@ -4,8 +4,10 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
+  CheckSquare,
   ChefHat,
   Clock,
+  Copy,
   Flame,
   Loader2,
   Package,
@@ -13,13 +15,16 @@ import {
   RefreshCw,
   ShoppingBasket,
   Sparkles,
-  Timer,
+  Sun,
+  X,
 } from 'lucide-react';
 import type {
   ChecklistItem,
   ChecklistResponse,
   DayOfWeek,
+  HouseholdTask,
   MealPlanSlotWithRecipe,
+  MorningDigest,
   PantryItem,
   PantrySummary,
   PrepTask,
@@ -37,12 +42,15 @@ interface DashboardPageProps {
   mealPlanSlots: MealPlanSlotWithRecipe[];
   checklistData: ChecklistResponse;
   prepTasks: PrepTask[];
+  householdTasks: HouseholdTask[];
   onNavigate: (tab: ActiveTab) => void;
   onSelectRecipe: (recipe: RecipeSuggestion) => void;
   onStartCookMode: (recipe: RecipeSuggestion) => void;
   onToggleChecklist: (item: ChecklistItem) => Promise<void>;
   onSyncChecklist: () => Promise<number>;
   onTogglePrep: (task: PrepTask) => Promise<void>;
+  onToggleHouseholdTask: (task: HouseholdTask) => Promise<void>;
+  onLoadMorningDigest: () => Promise<MorningDigest>;
   onOpenCopilot: () => void;
   onJumpToUseSoon: () => void;
 }
@@ -84,22 +92,32 @@ export function DashboardPage({
   mealPlanSlots,
   checklistData,
   prepTasks,
+  householdTasks,
   onNavigate,
   onSelectRecipe,
   onStartCookMode,
   onToggleChecklist,
   onSyncChecklist,
   onTogglePrep,
+  onToggleHouseholdTask,
+  onLoadMorningDigest,
   onOpenCopilot,
   onJumpToUseSoon,
 }: DashboardPageProps) {
   const [syncing, setSyncing] = useState(false);
   const [busyChecklistId, setBusyChecklistId] = useState<number | null>(null);
   const [busyPrepId, setBusyPrepId] = useState<number | null>(null);
+  const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  const [digestOpen, setDigestOpen] = useState(false);
+  const [digestLoading, setDigestLoading] = useState(false);
+  const [digest, setDigest] = useState<MorningDigest | null>(null);
+  const [copiedMode, setCopiedMode] = useState<'wa' | 'plain' | null>(null);
 
   const todayKey = JS_DAY_TO_PLAN_DAY[new Date().getDay()];
   const todayLabel = DAY_FULL_NAME[todayKey];
+  const todayIso = new Date().toISOString().slice(0, 10);
   const query = searchQuery.trim().toLowerCase();
 
   const recipeById = useMemo(() => {
@@ -147,11 +165,21 @@ export function DashboardPage({
     return base.filter((i) => i.ingredient_name.toLowerCase().includes(query));
   }, [checklistData.items, query]);
 
+  const dueHouseholdTasks = useMemo(() => {
+    const base = householdTasks.filter(
+      (t) => !t.is_done && (!t.due_date || t.due_date <= todayIso),
+    );
+    if (!query) return base;
+    return base.filter((t) => t.title.toLowerCase().includes(query));
+  }, [householdTasks, query, todayIso]);
+
   const pendingPrepTasks = useMemo(() => {
     const base = prepTasks.filter((t) => !t.is_done);
     if (!query) return base;
     return base.filter((t) => t.title.toLowerCase().includes(query));
   }, [prepTasks, query]);
+
+  const totalDueOrPrepCount = dueHouseholdTasks.length + pendingPrepTasks.length;
 
   async function handleSync() {
     setSyncing(true);
@@ -186,6 +214,39 @@ export function DashboardPage({
     }
   }
 
+  async function handleToggleTask(task: HouseholdTask) {
+    setBusyTaskId(task.id);
+    try {
+      await onToggleHouseholdTask(task);
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  async function handleOpenDigest() {
+    setDigestOpen(true);
+    setDigestLoading(true);
+    setCopiedMode(null);
+    try {
+      const data = await onLoadMorningDigest();
+      setDigest(data);
+    } finally {
+      setDigestLoading(false);
+    }
+  }
+
+  async function handleCopyDigest(mode: 'wa' | 'plain') {
+    if (!digest) return;
+    const text = mode === 'wa' ? digest.whatsappText : digest.plainText;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMode(mode);
+      window.setTimeout(() => setCopiedMode(null), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Editorial Kitchen Overview Hero */}
@@ -201,18 +262,26 @@ export function DashboardPage({
             <p className="mt-1 text-[14px] text-[#575148]">
               {loading
                 ? 'Loading your kitchen pulse…'
-                : `${readyRecipes.length} dishes ready from your pantry · ${uncheckedShopItems.length} items to shop.`}
+                : `${readyRecipes.length} dishes ready · ${totalDueOrPrepCount} tasks & prep due · ${uncheckedShopItems.length} to shop.`}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => void handleOpenDigest()}
+              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Sun className="w-4 h-4 text-[#B45309]" strokeWidth={1.75} />
+              <span>Morning Digest</span>
+            </button>
+            <button
+              type="button"
               onClick={onOpenCopilot}
               className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               <Sparkles className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-              <span>Ask Co-pilot</span>
+              <span>Co-pilot</span>
             </button>
             <button
               type="button"
@@ -278,18 +347,18 @@ export function DashboardPage({
 
           <button
             type="button"
-            onClick={() => onNavigate('meal-prep')}
+            onClick={() => onNavigate('tasks')}
             className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
           >
             <div className="flex items-center justify-between text-[12px] text-[#7A7267]">
-              <span>Batch Prep</span>
-              <Timer className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+              <span>Tasks &amp; Prep</span>
+              <CheckSquare className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
             </div>
             <p className="mt-1 font-mono-data font-semibold text-[22px] text-[#1C1A17]">
-              {pendingPrepTasks.length}
+              {totalDueOrPrepCount}
             </p>
             <p className="text-[11.5px] text-[#575148]">
-              {prepTasks.length - pendingPrepTasks.length} of {prepTasks.length} done
+              {dueHouseholdTasks.length} tasks · {pendingPrepTasks.length} prep
             </p>
           </button>
         </div>
@@ -473,8 +542,98 @@ export function DashboardPage({
           </section>
         </div>
 
-        {/* Right Column: Use Soon + Shopping + Batch Prep */}
+        {/* Right Column: Tasks Due + Use Soon + Shopping */}
         <div className="lg:col-span-5 space-y-5">
+          {/* Tasks Due & Pending Prep */}
+          <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <CheckSquare className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+                <h2 className="font-display font-semibold text-[17px] text-[#1C1A17]">
+                  Tasks &amp; Prep Due
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('tasks')}
+                className="text-[12.5px] font-medium text-[#4D7C0F] hover:text-[#365314]"
+              >
+                Open Tasks
+              </button>
+            </div>
+
+            {totalDueOrPrepCount === 0 ? (
+              <p className="text-[13px] text-[#7A7267]">
+                All caught up — no tasks or prep due today.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {dueHouseholdTasks.slice(0, 3).map((task) => {
+                  const isBusy = busyTaskId === task.id;
+                  return (
+                    <button
+                      key={`ht-${task.id}`}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleToggleTask(task)}
+                      className="w-full rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#C4E88B] px-3 py-2 flex items-center justify-between gap-2 text-left disabled:opacity-60 transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-4 h-4 rounded border border-[#D0C6B4] bg-[#FFFFFF] flex items-center justify-center shrink-0">
+                          {isBusy ? (
+                            <Loader2
+                              className="w-3 h-3 animate-spin text-[#4D7C0F]"
+                              strokeWidth={2}
+                            />
+                          ) : (
+                            task.is_done && <Check className="w-3 h-3 text-[#4D7C0F]" />
+                          )}
+                        </span>
+                        <span className="text-[13px] text-[#1C1A17] truncate">
+                          {task.title}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-[#7A7267] shrink-0">
+                        {task.category}
+                      </span>
+                    </button>
+                  );
+                })}
+                {pendingPrepTasks.slice(0, 3).map((task) => {
+                  const isBusy = busyPrepId === task.id;
+                  return (
+                    <button
+                      key={`prep-${task.id}`}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleTogglePrepTask(task)}
+                      className="w-full rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#C4E88B] px-3 py-2 flex items-center justify-between gap-2 text-left disabled:opacity-60 transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-4 h-4 rounded border border-[#D0C6B4] bg-[#FFFFFF] flex items-center justify-center shrink-0">
+                          {isBusy ? (
+                            <Loader2
+                              className="w-3 h-3 animate-spin text-[#4D7C0F]"
+                              strokeWidth={2}
+                            />
+                          ) : (
+                            task.is_done && <Check className="w-3 h-3 text-[#4D7C0F]" />
+                          )}
+                        </span>
+                        <span className="text-[13px] text-[#1C1A17] truncate">
+                          {task.title}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-[#4D7C0F] shrink-0">
+                        Prep
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Use Soon Perishables */}
           <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -592,62 +751,78 @@ export function DashboardPage({
               </div>
             )}
           </section>
+        </div>
+      </div>
 
-          {/* Batch Prep Tasks */}
-          <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
-            <div className="flex items-center justify-between gap-2 mb-3">
+      {/* Morning Digest Preview Modal */}
+      {digestOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1C1A17]/35 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="morning-digest-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Timer className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-                <h2 className="font-display font-semibold text-[17px] text-[#1C1A17]">
-                  Pending Prep
+                <Sun className="w-4 h-4 text-[#B45309]" strokeWidth={1.75} />
+                <h2 id="morning-digest-title" className="font-display font-semibold text-[18px] text-[#1C1A17]">
+                  Morning Digest Preview
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('meal-prep')}
-                className="text-[12.5px] font-medium text-[#4D7C0F] hover:text-[#365314]"
+                onClick={() => setDigestOpen(false)}
+                aria-label="Close digest preview"
+                className="w-8 h-8 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] flex items-center justify-center text-[#575148]"
               >
-                Open Prep
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {pendingPrepTasks.length === 0 ? (
-              <p className="text-[13px] text-[#7A7267]">
-                No pending prep tasks.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {pendingPrepTasks.slice(0, 4).map((task) => {
-                  const isBusy = busyPrepId === task.id;
-                  return (
+            <div className="p-5 space-y-4">
+              {digestLoading || !digest ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-[13.5px] text-[#7A7267]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#4D7C0F]" />
+                  <span>Building today&apos;s digest…</span>
+                </div>
+              ) : (
+                <>
+                  <pre className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[12.5px] text-[#1C1A17] font-mono-data whitespace-pre-wrap max-h-[50dvh] overflow-y-auto">
+                    {digest.whatsappText}
+                  </pre>
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button
-                      key={task.id}
                       type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleTogglePrepTask(task)}
-                      className="w-full rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#C4E88B] px-3 py-2 flex items-start gap-2.5 text-left disabled:opacity-60 transition-colors"
+                      onClick={() => void handleCopyDigest('plain')}
+                      className="h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] text-[13px] font-medium text-[#1C1A17] inline-flex items-center gap-1.5"
                     >
-                      <span className="mt-0.5 w-4 h-4 rounded border border-[#D0C6B4] bg-[#FFFFFF] flex items-center justify-center shrink-0">
-                        {isBusy ? (
-                          <Loader2
-                            className="w-3 h-3 animate-spin text-[#4D7C0F]"
-                            strokeWidth={2}
-                          />
-                        ) : (
-                          task.is_done && <Check className="w-3 h-3 text-[#4D7C0F]" />
-                        )}
-                      </span>
-                      <span className="text-[13px] text-[#1C1A17] leading-snug">
-                        {task.title}
-                      </span>
+                      {copiedMode === 'plain' ? (
+                        <Check className="w-3.5 h-3.5 text-[#4D7C0F]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-[#575148]" />
+                      )}
+                      <span>{copiedMode === 'plain' ? 'Copied Email!' : 'Copy Plain Text'}</span>
                     </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyDigest('wa')}
+                      className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5"
+                    >
+                      {copiedMode === 'wa' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedMode === 'wa' ? 'Copied WhatsApp!' : 'Copy for WhatsApp'}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

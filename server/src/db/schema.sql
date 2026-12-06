@@ -148,3 +148,16 @@ CREATE TABLE IF NOT EXISTS chat_history (
   interaction_id TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS household_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  household_id TEXT NOT NULL DEFAULT 'default-household',
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Chores' CHECK (category IN ('Chores','Bills & Utilities','Errands','Home Maintenance','Meal Prep')),
+  due_date TEXT DEFAULT NULL,
+  recurrence TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none','daily','weekly','monthly')),
+  notes TEXT NOT NULL DEFAULT '',
+  is_done INTEGER NOT NULL DEFAULT 0,
+  completed_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
