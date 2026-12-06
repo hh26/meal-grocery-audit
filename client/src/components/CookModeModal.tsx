@@ -19,6 +19,7 @@ import type {
   PantryItem,
   RecipeSuggestion,
 } from '../types/api';
+import { CelebrationBurst } from './CelebrationBurst';
 
 interface ActiveTimer {
   id: string;
@@ -102,8 +103,18 @@ export function CookModeModal({
   >({});
   const [submittingFinish, setSubmittingFinish] = useState<boolean>(false);
   const [finishError, setFinishError] = useState<string | null>(null);
+  const [showCelebration, setShowCelebration] = useState<boolean>(false);
 
   const chimePlayedRef = useRef<Set<string>>(new Set());
+  const finishTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+      }
+    };
+  }, []);
 
   // Match recipe ingredients against current pantry items
   const matchedPantryRows = useMemo(() => {
@@ -311,7 +322,12 @@ export function CookModeModal({
 
     try {
       await onFinishCook(recipe.id, { markLowIds, markOutIds });
-      onClose();
+      setSubmittingFinish(false);
+      setShowCelebration(true);
+      finishTimerRef.current = window.setTimeout(() => {
+        setShowCelebration(false);
+        onClose();
+      }, 1100);
     } catch (err) {
       setFinishError(
         err instanceof Error
@@ -512,7 +528,10 @@ export function CookModeModal({
         {/* Main Step Stage */}
         <section className="flex flex-col justify-between p-5 sm:p-8 lg:p-10 lg:overflow-y-auto">
           {!showFinishStage && currentStep ? (
-            <div className="max-w-[68ch] mx-auto w-full my-auto space-y-6">
+            <div
+              key={stepIndex}
+              className="max-w-[68ch] mx-auto w-full my-auto space-y-6 animate-step-slide"
+            >
               {/* Step Counter & Progress */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -724,7 +743,7 @@ export function CookModeModal({
               key={timer.id}
               className={`px-3 py-2 rounded-xl border flex flex-wrap items-center gap-2.5 ${
                 timer.finished
-                  ? 'bg-[#FFEDD5] border-[#C2410C]'
+                  ? 'bg-[#FFEDD5] border-[#C2410C] animate-timer-ring'
                   : 'bg-[#FAF7F2] border-[#E4DDD0]'
               }`}
             >
@@ -797,6 +816,20 @@ export function CookModeModal({
             </div>
           ))}
         </div>
+      )}
+
+      {showCelebration && (
+        <CelebrationBurst
+          title="Dish Cooked — Pantry Updated"
+          subtitle="Enjoy your meal! Tap anywhere to continue."
+          onDismiss={() => {
+            if (finishTimerRef.current !== null) {
+              window.clearTimeout(finishTimerRef.current);
+            }
+            setShowCelebration(false);
+            onClose();
+          }}
+        />
       )}
     </div>
   );

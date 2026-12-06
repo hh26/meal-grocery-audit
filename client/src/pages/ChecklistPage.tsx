@@ -655,8 +655,8 @@ export function ChecklistPage({
       )}
 
       {statusMessage && (
-        <div className="px-4 py-2.5 rounded-lg bg-[#ECFCCB] border border-[#C4E88B] text-[#365314] text-[13px] flex items-center gap-2">
-          <Check className="w-4 h-4 shrink-0" strokeWidth={2} />
+        <div className="px-4 py-2.5 rounded-lg bg-[#ECFCCB] border border-[#C4E88B] text-[#365314] text-[13px] font-medium flex items-center gap-2 animate-celebrate-banner">
+          <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
           <span>{statusMessage}</span>
         </div>
       )}
@@ -1186,7 +1186,7 @@ export function ChecklistPage({
                               }`}
                             >
                               {item.is_checked && (
-                                <Check className="w-4 h-4" strokeWidth={2.5} />
+                                <Check className="w-4 h-4 animate-pop-in" strokeWidth={2.5} />
                               )}
                             </span>
                           </button>

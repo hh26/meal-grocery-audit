@@ -204,6 +204,7 @@ export function PantryPage({
 
   const [stockingDabba, setStockingDabba] = useState(false);
   const [dabbaMessage, setDabbaMessage] = useState<string | null>(null);
+  const [dabbaShimmerActive, setDabbaShimmerActive] = useState(false);
   const [quickPickBusy, setQuickPickBusy] = useState<string | null>(null);
 
   const [editingQtyId, setEditingQtyId] = useState<number | null>(null);
@@ -408,6 +409,8 @@ export function PantryPage({
     try {
       const count = await onStockMasalaDabba();
       setDabbaMessage(`${count} Masala Dabba staples stocked as Plenty.`);
+      setDabbaShimmerActive(true);
+      window.setTimeout(() => setDabbaShimmerActive(false), 1600);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : 'Could not stock Masala Dabba.',
@@ -575,8 +578,8 @@ export function PantryPage({
       </div>
 
       {dabbaMessage && (
-        <div className="px-4 py-2.5 rounded-lg bg-[#ECFCCB] border border-[#C4E88B] text-[#365314] text-[13px] flex items-center gap-2">
-          <Check className="w-4 h-4 shrink-0" strokeWidth={2} />
+        <div className="px-4 py-2.5 rounded-lg bg-[#ECFCCB] border border-[#C4E88B] text-[#365314] text-[13px] font-medium flex items-center gap-2 animate-celebrate-banner">
+          <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
           <span>{dabbaMessage}</span>
         </div>
       )}
@@ -976,7 +979,13 @@ export function PantryPage({
                       </span>
 
                       {Boolean(item.is_masala_staple) && (
-                        <span className="px-1.5 py-0.5 rounded text-[11px] bg-[#FAF7F2] text-[#575148] border border-[#E4DDD0]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[11px] border ${
+                            dabbaShimmerActive
+                              ? 'animate-dabba-shimmer text-[#365314]'
+                              : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0]'
+                          }`}
+                        >
                           Spice Box
                         </span>
                       )}

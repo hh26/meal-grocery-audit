@@ -119,6 +119,139 @@ select {
   animation: drawerSlideIn var(--duration-panel) var(--ease-kitchen) forwards;
 }
 
+@keyframes checkDraw {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes popIn {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.4;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes bannerSlide {
+  0% {
+    transform: translateY(8px) scale(0.98);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes stepSlide {
+  0% {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes confettiFloat {
+  0% {
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx, 0px), var(--ty, -40px)) scale(1) rotate(var(--rot, 45deg));
+    opacity: 0;
+  }
+}
+
+@keyframes timerRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(194, 65, 12, 0.4);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(194, 65, 12, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(194, 65, 12, 0);
+  }
+}
+
+@keyframes dabbaShimmer {
+  0% {
+    background-color: var(--bg-rail);
+    transform: scale(1);
+  }
+  50% {
+    background-color: var(--accent-soft);
+    border-color: var(--accent-primary);
+    transform: scale(1.06);
+  }
+  100% {
+    background-color: var(--accent-soft);
+    border-color: var(--status-plenty-border);
+    transform: scale(1);
+  }
+}
+
+.animate-check-draw {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: checkDraw 320ms 100ms var(--ease-kitchen) forwards;
+}
+
+.animate-pop-in {
+  animation: popIn 200ms var(--ease-kitchen) forwards;
+}
+
+.animate-celebrate-banner {
+  animation: bannerSlide 260ms var(--ease-kitchen) forwards;
+}
+
+.animate-step-slide {
+  animation: stepSlide 220ms var(--ease-kitchen) forwards;
+}
+
+.animate-confetti-float {
+  animation: confettiFloat 900ms var(--ease-kitchen) forwards;
+}
+
+.animate-timer-ring {
+  animation: timerRing 1.3s ease-out infinite;
+}
+
+.animate-dabba-shimmer {
+  animation: dabbaShimmer 480ms var(--ease-kitchen) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drawer-in,
+  .animate-check-draw,
+  .animate-pop-in,
+  .animate-celebrate-banner,
+  .animate-step-slide,
+  .animate-confetti-float,
+  .animate-timer-ring,
+  .animate-dabba-shimmer {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-drawer-in {
     animation: none;
