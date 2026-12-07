@@ -14,7 +14,6 @@ import {
   Play,
   RefreshCw,
   ShoppingBasket,
-  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -51,7 +50,6 @@ interface DashboardPageProps {
   onTogglePrep: (task: PrepTask) => Promise<void>;
   onToggleHouseholdTask: (task: HouseholdTask) => Promise<void>;
   onLoadMorningDigest: () => Promise<MorningDigest>;
-  onOpenCopilot: () => void;
   onJumpToUseSoon: () => void;
 }
 
@@ -101,7 +99,6 @@ export function DashboardPage({
   onTogglePrep,
   onToggleHouseholdTask,
   onLoadMorningDigest,
-  onOpenCopilot,
   onJumpToUseSoon,
 }: DashboardPageProps) {
   const [syncing, setSyncing] = useState(false);
@@ -274,14 +271,6 @@ export function DashboardPage({
             >
               <Sun className="w-4 h-4 text-[#B45309]" strokeWidth={1.75} />
               <span>Morning Digest</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenCopilot}
-              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Sparkles className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
-              <span>Co-pilot</span>
             </button>
             <button
               type="button"

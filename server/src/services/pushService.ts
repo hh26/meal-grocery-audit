@@ -1,6 +1,17 @@
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
 import type { DbClient } from '../db/dbClient.js';
 import { buildMorningDigest } from './reminderService.js';
+
+const require = createRequire(import.meta.url);
+type WebPushModule = typeof import('web-push');
+let cachedWebPush: WebPushModule | null = null;
+
+function getWebPush(): WebPushModule {
+  if (!cachedWebPush) {
+    cachedWebPush = require('web-push') as WebPushModule;
+  }
+  return cachedWebPush;
+}
 
 export interface PushSubscriptionInput {
   endpoint: string;
@@ -38,7 +49,7 @@ export function getVapidConfig(): {
 function configureWebPush(): boolean {
   const cfg = getVapidConfig();
   if (!cfg.configured || !cfg.publicKey || !cfg.privateKey) return false;
-  webpush.setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
+  getWebPush().setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
   return true;
 }
 
@@ -107,7 +118,7 @@ async function sendDigestToSubscriptions(
 
   for (const row of rows) {
     try {
-      await webpush.sendNotification(
+      await getWebPush().sendNotification(
         {
           endpoint: row.endpoint,
           keys: {

@@ -1305,7 +1305,6 @@ export function App() {
           onTogglePrep={(task) => handleTogglePrepTask(task.id, !task.is_done)}
           onToggleHouseholdTask={(task) => handleUpdateTask(task.id, { is_done: !task.is_done })}
           onLoadMorningDigest={() => api.getMorningDigest()}
-          onOpenCopilot={() => setCopilotOpen(true)}
           onJumpToUseSoon={handleJumpToUseSoon}
         />
       )}
