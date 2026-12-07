@@ -78,17 +78,11 @@ export async function createTask(
   const recurrence = input.recurrence ?? 'none';
   const notes = (input.notes ?? '').trim();
 
-  const res = await db.run(
-    `INSERT INTO household_tasks (household_id, title, category, due_date, due_time, recurrence, notes, is_done)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
-    [householdId, title, category, dueDate, dueTime, recurrence, notes]
-  );
-
   const row = await db.queryOne<HouseholdTaskRow>(
-    `SELECT id, title, category, due_date, due_time, recurrence, notes, is_done, completed_at, created_at
-     FROM household_tasks
-     WHERE household_id = ? AND id = ?`,
-    [householdId, Number(res.lastInsertRowid)]
+    `INSERT INTO household_tasks (household_id, title, category, due_date, due_time, recurrence, notes, is_done)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+     RETURNING id, title, category, due_date, due_time, recurrence, notes, is_done, completed_at, created_at`,
+    [householdId, title, category, dueDate, dueTime, recurrence, notes]
   );
   if (!row) {
     throw new Error('Failed to load created task');

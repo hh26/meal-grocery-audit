@@ -17,6 +17,7 @@
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
+    touch-action: manipulation;
   }
 
   body {
@@ -47,6 +48,12 @@
 
   input, select, textarea {
     caret-color: var(--accent-primary);
+  }
+
+  @media (max-width: 767px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
   }
 
   button:not(:disabled),
