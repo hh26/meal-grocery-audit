@@ -38,6 +38,9 @@ function getAllowedOrigins(): string[] {
   if (process.env.VERCEL_URL?.trim()) {
     origins.add(`https://${process.env.VERCEL_URL.trim()}`);
   }
+  if (process.env.VERCEL_BRANCH_URL?.trim()) {
+    origins.add(`https://${process.env.VERCEL_BRANCH_URL.trim()}`);
+  }
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()) {
     origins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`);
   }
@@ -59,22 +62,33 @@ export function createApp(dbPath?: string): AppInstance {
   app.use(helmet());
 
   const allowedOrigins = getAllowedOrigins();
-  app.use(
+  app.use((req, res, next) => {
+    const requestOrigin = req.headers.origin;
+    const host = req.headers.host;
+    const isSameHost =
+      Boolean(requestOrigin && host) &&
+      (requestOrigin === `https://${host}` || requestOrigin === `http://${host}`);
+    const isVercelPreviewOrigin =
+      process.env.VERCEL_ENV === 'preview' &&
+      Boolean(requestOrigin && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(requestOrigin));
+
     cors({
       origin(origin, callback) {
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-        if (allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+        if (
+          !origin ||
+          isSameHost ||
+          isVercelPreviewOrigin ||
+          allowedOrigins.includes(origin) ||
+          process.env.NODE_ENV !== 'production'
+        ) {
           callback(null, true);
           return;
         }
         callback(new Error('Origin not allowed by CORS'));
       },
       credentials: true,
-    })
-  );
+    })(req, res, next);
+  });
 
   app.use(express.json({ limit: '1mb' }));
 

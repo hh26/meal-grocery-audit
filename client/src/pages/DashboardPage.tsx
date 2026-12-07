@@ -254,7 +254,7 @@ export function DashboardPage({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-[#4D7C0F]">
-              {todayLabel} · {householdName ? `${householdName} Kitchen` : 'Your Kitchen'}
+              {todayLabel} · {householdName || 'Your House'}
             </p>
             <h1 className="mt-1 font-display font-semibold text-[26px] sm:text-[30px] leading-tight text-[#1C1A17]">
               {getGreeting()}

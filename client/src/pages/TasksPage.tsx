@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Calendar,
   Check,
@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { SelectField } from '../components/SelectField';
 import type {
   CreateHouseholdTaskInput,
   HouseholdTask,
@@ -86,6 +87,7 @@ export function TasksPage({
   const [notes, setNotes] = useState('');
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const dateInputRef = useRef<HTMLInputElement>(null);
 
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [busyPrepId, setBusyPrepId] = useState<number | null>(null);
@@ -611,47 +613,99 @@ export function TasksPage({
                   <label className="block text-[12.5px] font-medium text-[#575148] mb-1">
                     Category
                   </label>
-                  <select
+                  <SelectField
+                    ariaLabel="Task category"
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as TaskCategory)}
-                    className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-                  >
-                    {TASK_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setCategory(val as TaskCategory)}
+                    options={TASK_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+                  />
                 </div>
 
                 <div>
                   <label className="block text-[12.5px] font-medium text-[#575148] mb-1">
                     Repeat
                   </label>
-                  <select
+                  <SelectField
+                    ariaLabel="Task repeat frequency"
                     value={recurrence}
-                    onChange={(e) => setRecurrence(e.target.value as TaskRecurrence)}
-                    className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-                  >
-                    {RECURRENCE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setRecurrence(val as TaskRecurrence)}
+                    options={RECURRENCE_OPTIONS}
+                  />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[12.5px] font-medium text-[#575148] mb-1">
-                  Due Date
-                </label>
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-                />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[12.5px] font-medium text-[#575148]">
+                    Due Date
+                  </label>
+                  <div className="flex items-center gap-1">
+                    {[
+                      {
+                        label: 'Today',
+                        getDate: () => todayIso(),
+                      },
+                      {
+                        label: 'Tomorrow',
+                        getDate: () => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 1);
+                          return d.toISOString().slice(0, 10);
+                        },
+                      },
+                      {
+                        label: 'Next Week',
+                        getDate: () => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + 7);
+                          return d.toISOString().slice(0, 10);
+                        },
+                      },
+                      {
+                        label: 'None',
+                        getDate: () => '',
+                      },
+                    ].map((preset) => {
+                      const target = preset.getDate();
+                      const active = dueDate === target;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setDueDate(target)}
+                          className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                            active
+                              ? 'bg-[#ECFCCB] border-[#BEF264] text-[#365314]'
+                              : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#575148] hover:border-[#D0C6B4]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    ref={dateInputRef}
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    onClick={() => dateInputRef.current?.showPicker?.()}
+                    className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dateInputRef.current?.focus();
+                      dateInputRef.current?.showPicker?.();
+                    }}
+                    aria-label="Open date picker"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md hover:bg-[#E4DDD0]/50 flex items-center justify-center text-[#575148]"
+                  >
+                    <Calendar className="w-4 h-4" strokeWidth={1.75} />
+                  </button>
+                </div>
               </div>
 
               <div>
