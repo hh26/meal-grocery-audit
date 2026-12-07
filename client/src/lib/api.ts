@@ -372,20 +372,44 @@ export interface CreateRecipeInput {
   }>;
 }
 
+export interface BootstrapPayload {
+  activeHouseholdId: string;
+  households: HouseholdInfo[];
+  pantry: PantryListResponse;
+  suggestions: RecipeSuggestion[];
+  profile: KitchenProfile;
+  mealPlan: MealPlanSlotWithRecipe[];
+  checklist: ChecklistResponse;
+  prep: PrepTask[];
+  tasks: HouseholdTask[];
+  reminderSettings: ReminderSettings;
+  settings: SettingsStatus;
+}
+
+const BOOTSTRAP_CACHE_PREFIX = 'osmp_bootstrap_cache_v1:';
+
+export function loadCachedBootstrap(householdId?: string | null): BootstrapPayload | null {
+  try {
+    const key = `${BOOTSTRAP_CACHE_PREFIX}${householdId || getActiveHouseholdId() || 'default'}`;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as BootstrapPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedBootstrap(payload: BootstrapPayload): void {
+  try {
+    const key = `${BOOTSTRAP_CACHE_PREFIX}${payload.activeHouseholdId || 'default'}`;
+    window.localStorage.setItem(key, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const api = {
-  async getBootstrap(): Promise<{
-    activeHouseholdId: string;
-    households: HouseholdInfo[];
-    pantry: PantryListResponse;
-    suggestions: RecipeSuggestion[];
-    profile: KitchenProfile;
-    mealPlan: MealPlanSlotWithRecipe[];
-    checklist: ChecklistResponse;
-    prep: PrepTask[];
-    tasks: HouseholdTask[];
-    reminderSettings: ReminderSettings;
-    settings: SettingsStatus;
-  }> {
+  async getBootstrap(): Promise<BootstrapPayload> {
     const raw = await requestJson<{
       activeHouseholdId: string;
       households: HouseholdInfo[];

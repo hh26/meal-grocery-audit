@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'onestopmealprep-v6-1';
+const CACHE_VERSION = 'onestopmealprep-v6-2';
 const APP_SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 const OFFLINE_CACHEABLE_API_PREFIXES = [
@@ -8,6 +8,7 @@ const OFFLINE_CACHEABLE_API_PREFIXES = [
   '/api/recipes/suggestions',
   '/api/meal-plan',
   '/api/prep',
+  '/api/tasks',
 ];
 
 function buildApiCacheKey(request) {

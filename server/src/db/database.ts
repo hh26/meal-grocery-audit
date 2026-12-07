@@ -169,7 +169,7 @@ export function createDbClient(options?: { dbPath?: string; databaseUrl?: string
     const pool = new Pool({
       connectionString: dbUrl,
       ssl: isLocalhost ? false : { rejectUnauthorized: false },
-      max: process.env.VERCEL ? 1 : 10,
+      max: process.env.VERCEL ? 3 : 10,
       idleTimeoutMillis: process.env.VERCEL ? 5000 : 30000,
     });
     return { client: new PostgresDbClient(pool, true) };

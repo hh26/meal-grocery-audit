@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Sparkles, X } from 'lucide-react';
+import { Loader2, Sparkles, X } from 'lucide-react';
 import { AddRecipeModal } from './components/AddRecipeModal';
 import { AuthPage } from './components/AuthPage';
 import { ResetPasswordPage } from './components/ResetPasswordPage';
@@ -33,9 +33,12 @@ import {
   ApiError,
   api,
   getActiveHouseholdId,
+  loadCachedBootstrap,
+  saveCachedBootstrap,
   setActiveHouseholdId,
   setAuthTokenProvider,
   setOnUnauthorized,
+  type BootstrapPayload,
   type HouseholdInfo,
 } from './lib/api';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
@@ -151,6 +154,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
+  const [syncingWorkspace, setSyncingWorkspace] = useState(false);
 
   // Pantry state
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
@@ -463,52 +467,73 @@ export function App() {
 
   const canLoadData = !isSupabaseConfigured || Boolean(session);
 
+  const applyBootstrapPayload = useCallback((boot: BootstrapPayload) => {
+    setHouseholds(boot.households);
+    if (boot.activeHouseholdId) {
+      setActiveHouseholdId(boot.activeHouseholdId);
+      setActiveHouseholdIdState(boot.activeHouseholdId);
+    }
+    setPantryItems(boot.pantry.items);
+    setSummary(boot.pantry.summary);
+    setPantryError(null);
+    setSuggestions(boot.suggestions);
+    setAllRecipes(boot.suggestions);
+    setRecipesError(null);
+    setProfile(boot.profile);
+    setProfileLoaded(true);
+    setMealPlanSlots(boot.mealPlan);
+    setMealPlanError(null);
+    setChecklistData(boot.checklist);
+    setChecklistError(null);
+    setPrepTasks(boot.prep);
+    setPrepError(null);
+    setHouseholdTasks(boot.tasks);
+    setReminderSettings(boot.reminderSettings);
+    setSettingsStatus(boot.settings);
+    if (boot.settings.shopLabels) {
+      const normalized = normalizeShopLabels(boot.settings.shopLabels);
+      setShopLabels(normalized);
+      saveCachedShopLabels(normalized);
+    }
+  }, []);
+
   const loadAllWorkspaceData = useCallback(async () => {
-    setPantryLoading(true);
-    setRecipesLoading(true);
-    setMealPlanLoading(true);
-    setChecklistLoading(true);
-    setPrepLoading(true);
+    const cached = loadCachedBootstrap();
+    const hasCache = Boolean(cached);
+
+    if (cached) {
+      applyBootstrapPayload(cached);
+      setPantryLoading(false);
+      setRecipesLoading(false);
+      setMealPlanLoading(false);
+      setChecklistLoading(false);
+      setPrepLoading(false);
+    } else {
+      setPantryLoading(true);
+      setRecipesLoading(true);
+      setMealPlanLoading(true);
+      setChecklistLoading(true);
+      setPrepLoading(true);
+    }
+
+    setSyncingWorkspace(true);
     setChatLoaded(false);
 
     try {
       const boot = await api.getBootstrap();
-      setHouseholds(boot.households);
-      if (boot.activeHouseholdId) {
-        setActiveHouseholdId(boot.activeHouseholdId);
-        setActiveHouseholdIdState(boot.activeHouseholdId);
-      }
-      setPantryItems(boot.pantry.items);
-      setSummary(boot.pantry.summary);
-      setPantryError(null);
-      setSuggestions(boot.suggestions);
-      setAllRecipes(boot.suggestions);
-      setRecipesError(null);
-      setProfile(boot.profile);
-      setProfileLoaded(true);
-      setMealPlanSlots(boot.mealPlan);
-      setMealPlanError(null);
-      setChecklistData(boot.checklist);
-      setChecklistError(null);
-      setPrepTasks(boot.prep);
-      setPrepError(null);
-      setHouseholdTasks(boot.tasks);
-      setReminderSettings(boot.reminderSettings);
-      setSettingsStatus(boot.settings);
-      if (boot.settings.shopLabels) {
-        const normalized = normalizeShopLabels(boot.settings.shopLabels);
-        setShopLabels(normalized);
-        saveCachedShopLabels(normalized);
-      }
+      applyBootstrapPayload(boot);
+      saveCachedBootstrap(boot);
       setApiConnected(true);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to load kitchen workspace.';
-      setPantryError(msg);
-      setRecipesError(msg);
-      setMealPlanError(msg);
-      setChecklistError(msg);
-      setPrepError(msg);
+      if (!hasCache) {
+        setPantryError(msg);
+        setRecipesError(msg);
+        setMealPlanError(msg);
+        setChecklistError(msg);
+        setPrepError(msg);
+      }
       setApiConnected(false);
       showToast(msg, 'error');
     } finally {
@@ -517,8 +542,9 @@ export function App() {
       setMealPlanLoading(false);
       setChecklistLoading(false);
       setPrepLoading(false);
+      setSyncingWorkspace(false);
     }
-  }, [showToast]);
+  }, [applyBootstrapPayload, showToast]);
 
   useEffect(() => {
     if (!canLoadData) return;
@@ -1214,6 +1240,7 @@ export function App() {
       onSearchChange={setSearchQuery}
       onJumpToUseSoon={handleJumpToUseSoon}
       apiConnected={apiConnected}
+      syncingWorkspace={syncingWorkspace}
       offlineQueueCount={offlineQueue.length}
       onFlushOfflineQueue={() => void flushOfflineQueue()}
       copilotOpen={copilotOpen}
@@ -1282,6 +1309,23 @@ export function App() {
           </div>
         </div>
       )}
+
+      {pantryLoading &&
+        recipesLoading &&
+        allRecipes.length === 0 &&
+        pantryItems.length === 0 && (
+          <div className="mb-6 rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-8 flex flex-col items-center justify-center gap-3 shadow-[0_2px_12px_rgba(28,26,23,0.04)]">
+            <Loader2 className="w-8 h-8 animate-spin text-[#4D7C0F]" strokeWidth={2} />
+            <div className="text-center">
+              <p className="font-display font-semibold text-[16px] text-[#1C1A17]">
+                Loading your house data…
+              </p>
+              <p className="text-[13px] text-[#7A7267]">
+                Fetching pantry, meal plan, tasks, and shopping list
+              </p>
+            </div>
+          </div>
+        )}
 
       {activeTab === 'home' && (
         <DashboardPage

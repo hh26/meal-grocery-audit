@@ -5,6 +5,7 @@ import {
   ChefHat,
   Flame,
   Home,
+  Loader2,
   LogOut,
   Package,
   Search,
@@ -34,6 +35,7 @@ interface LayoutShellProps {
   onSearchChange: (value: string) => void;
   onJumpToUseSoon: () => void;
   apiConnected: boolean | null;
+  syncingWorkspace?: boolean;
   offlineQueueCount?: number;
   onFlushOfflineQueue?: () => void;
   copilotOpen: boolean;
@@ -71,6 +73,7 @@ export function LayoutShell({
   onSearchChange,
   onJumpToUseSoon: _onJumpToUseSoon,
   apiConnected,
+  syncingWorkspace = false,
   offlineQueueCount = 0,
   onFlushOfflineQueue,
   copilotOpen: _copilotOpen,
@@ -190,8 +193,18 @@ export function LayoutShell({
           </nav>
         </div>
 
-        {/* Right Controls: Offline Sync (if needed), Co-pilot, Settings */}
+        {/* Right Controls: Syncing, Offline Sync (if needed), Household, Settings */}
         <div className="flex items-center gap-2 shrink-0 justify-end">
+          {syncingWorkspace && (
+            <span
+              role="status"
+              aria-label="Syncing house data"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#ECFCCB] border border-[#BEF264] text-[12px] font-medium text-[#365314]"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4D7C0F]" strokeWidth={2} />
+              <span className="hidden sm:inline">Syncing…</span>
+            </span>
+          )}
           {offlineQueueCount > 0 && (
             <button
               type="button"
