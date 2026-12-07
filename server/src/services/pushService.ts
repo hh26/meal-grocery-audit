@@ -1,14 +1,12 @@
-import { createRequire } from 'node:module';
 import type { DbClient } from '../db/dbClient.js';
 import { buildMorningDigest } from './reminderService.js';
 
-const require = createRequire(import.meta.url);
 type WebPushModule = typeof import('web-push');
 let cachedWebPush: WebPushModule | null = null;
 
-function getWebPush(): WebPushModule {
+async function getWebPush(): Promise<WebPushModule> {
   if (!cachedWebPush) {
-    cachedWebPush = require('web-push') as WebPushModule;
+    cachedWebPush = await import('web-push');
   }
   return cachedWebPush;
 }
@@ -46,11 +44,12 @@ export function getVapidConfig(): {
   };
 }
 
-function configureWebPush(): boolean {
+async function configureWebPush(): Promise<WebPushModule | null> {
   const cfg = getVapidConfig();
-  if (!cfg.configured || !cfg.publicKey || !cfg.privateKey) return false;
-  getWebPush().setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
-  return true;
+  if (!cfg.configured || !cfg.publicKey || !cfg.privateKey) return null;
+  const wp = await getWebPush();
+  wp.setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
+  return wp;
 }
 
 export async function savePushSubscription(
@@ -89,7 +88,8 @@ async function sendDigestToSubscriptions(
   titlePrefix = 'Morning Kitchen Digest'
 ): Promise<{ sentCount: number; removedCount: number }> {
   if (rows.length === 0) return { sentCount: 0, removedCount: 0 };
-  if (!configureWebPush()) {
+  const wp = await configureWebPush();
+  if (!wp) {
     throw new Error('VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are not configured on the server.');
   }
 
@@ -118,7 +118,7 @@ async function sendDigestToSubscriptions(
 
   for (const row of rows) {
     try {
-      await getWebPush().sendNotification(
+      await wp.sendNotification(
         {
           endpoint: row.endpoint,
           keys: {
@@ -155,7 +155,7 @@ export async function sendTestPushForHousehold(
 export async function sendDailyCronPush(
   db: DbClient
 ): Promise<{ householdsNotified: number; sentCount: number; removedCount: number }> {
-  if (!configureWebPush()) {
+  if (!(await configureWebPush())) {
     return { householdsNotified: 0, sentCount: 0, removedCount: 0 };
   }
 
