@@ -8,6 +8,12 @@
       "includeFiles": "server/dist/**"
     }
   },
+  "crons": [
+    {
+      "path": "/api/reminders/cron",
+      "schedule": "30 3 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

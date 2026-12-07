@@ -205,6 +205,20 @@ CREATE TABLE IF NOT EXISTS household_tasks (
 CREATE INDEX IF NOT EXISTS idx_household_tasks_household ON household_tasks(household_id);
 ALTER TABLE household_tasks ENABLE ROW LEVEL SECURITY;
 
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  household_id UUID NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id UUID DEFAULT NULL,
+  endpoint TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(household_id, endpoint)
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_household ON push_subscriptions(household_id);
+ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
+
 -- Policies
 DROP POLICY IF EXISTS households_member_read ON households;
 CREATE POLICY households_member_read ON households
@@ -229,7 +243,8 @@ BEGIN
     'prep_tasks',
     'app_settings',
     'chat_history',
-    'household_tasks'
+    'household_tasks',
+    'push_subscriptions'
   ]
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS %I_household_isolation ON %I', tbl, tbl);

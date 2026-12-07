@@ -19,6 +19,7 @@ import { createRecipesRouter } from './routes/recipes.js';
 import { createRemindersRouter } from './routes/reminders.js';
 import { createSettingsRouter } from './routes/settings.js';
 import { createTasksRouter } from './routes/tasks.js';
+import { sendDailyCronPush } from './services/pushService.js';
 
 export interface AppInstance {
   app: express.Express;
@@ -132,6 +133,23 @@ export function createApp(dbPath?: string): AppInstance {
           process.env.SUPABASE_ANON_KEY?.trim())
     );
     res.json({ ok: true, name: 'OneStopMealPrep', version: '6.0.0', authEnabled });
+  });
+
+  app.get('/api/reminders/cron', async (req, res, next) => {
+    try {
+      const cronSecret = process.env.CRON_SECRET?.trim();
+      if (cronSecret) {
+        const authHeader = req.headers.authorization;
+        if (authHeader !== `Bearer ${cronSecret}`) {
+          res.status(401).json({ error: 'Unauthorized cron trigger' });
+          return;
+        }
+      }
+      const result = await sendDailyCronPush(dbClient);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
   });
 
   const requireAuth = createAuthMiddleware(dbClient);

@@ -1,6 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bell, Check, KeyRound, Loader2, Settings, Trash2, X } from 'lucide-react';
+import { Bell, Check, KeyRound, Loader2, Settings, Smartphone, Trash2, X } from 'lucide-react';
+import { api } from '../lib/api';
 import type { ReminderSettings, SettingsStatus } from '../types/api';
+
+function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray.buffer;
+}
 
 interface SettingsModalProps {
   open: boolean;
@@ -31,6 +43,20 @@ export function SettingsModal({
   const [remMessage, setRemMessage] = useState<string | null>(null);
   const [remError, setRemError] = useState<string | null>(null);
 
+  const [pushSupported] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window,
+  );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
     setKeyMessage(null);
@@ -40,6 +66,21 @@ export function SettingsModal({
     setRemEnabled(reminderSettings?.enabled ?? false);
     setRemEmail(reminderSettings?.email ?? '');
     setRemTime(reminderSettings?.time ?? '07:30');
+    setPushMessage(null);
+    setPushError(null);
+
+    if (pushSupported) {
+      void api
+        .getVapidPublicKey()
+        .then((res) => setPushConfigured(res.configured))
+        .catch(() => setPushConfigured(false));
+
+      void navigator.serviceWorker.ready
+        .then((reg) => reg.pushManager.getSubscription())
+        .then((sub) => setPushSubscribed(Boolean(sub)))
+        .catch(() => setPushSubscribed(false));
+    }
+
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
     }
@@ -283,6 +324,170 @@ export function SettingsModal({
                   {remError}
                 </p>
               )}
+
+              {/* Phone Push Notifications */}
+              <div className="pt-3 border-t border-[#E4DDD0]/70 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+                    <span className="text-[13.5px] font-medium text-[#1C1A17]">
+                      Phone PWA Notifications (9:00 AM IST)
+                    </span>
+                  </div>
+                  {pushSubscribed && (
+                    <span className="px-2 py-0.5 rounded bg-[#ECFCCB] border border-[#C4E88B] text-[#365314] text-[11px] font-medium">
+                      Subscribed
+                    </span>
+                  )}
+                </div>
+                <p className="text-[12px] text-[#7A7267]">
+                  Works on Android Chrome and iPhone/iPad (after adding the app to your Home Screen).
+                </p>
+
+                {!pushSupported ? (
+                  <p className="text-[12.5px] text-[#7A7267]">
+                    Web Push is not supported in this browser. On iPhone, tap Share → Add to Home Screen first.
+                  </p>
+                ) : pushConfigured === false ? (
+                  <p className="text-[12.5px] text-[#92400E] bg-[#FEF3C7] border border-[#F5D07A] rounded-lg px-3 py-2">
+                    Add <code className="font-mono-data">VAPID_PUBLIC_KEY</code> and{' '}
+                    <code className="font-mono-data">VAPID_PRIVATE_KEY</code> in Vercel Environment Variables to enable phone push alerts.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!pushSubscribed ? (
+                      <button
+                        type="button"
+                        disabled={pushBusy}
+                        onClick={async () => {
+                          setPushBusy(true);
+                          setPushError(null);
+                          setPushMessage(null);
+                          try {
+                            const permission = await Notification.requestPermission();
+                            if (permission !== 'granted') {
+                              throw new Error('Notification permission was denied in your browser.');
+                            }
+                            const vapid = await api.getVapidPublicKey();
+                            if (!vapid.configured || !vapid.publicKey) {
+                              throw new Error('Server VAPID keys are not configured.');
+                            }
+                            const reg = await navigator.serviceWorker.register('/sw.js');
+                            await navigator.serviceWorker.ready;
+                            const sub = await reg.pushManager.subscribe({
+                              userVisibleOnly: true,
+                              applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
+                            });
+                            const json = sub.toJSON();
+                            if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+                              throw new Error('Could not read browser push keys.');
+                            }
+                            await api.subscribePush({
+                              endpoint: json.endpoint,
+                              keys: {
+                                p256dh: json.keys.p256dh,
+                                auth: json.keys.auth,
+                              },
+                            });
+                            if (onSaveReminderSettings && !remEnabled) {
+                              await onSaveReminderSettings({ enabled: true });
+                              setRemEnabled(true);
+                            }
+                            setPushSubscribed(true);
+                            setPushMessage('Phone notifications enabled for 9:00 AM daily digest.');
+                          } catch (err) {
+                            setPushError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Could not enable phone notifications.',
+                            );
+                          } finally {
+                            setPushBusy(false);
+                          }
+                        }}
+                        className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        {pushBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{pushBusy ? 'Enabling…' : 'Enable Phone Notifications'}</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={testingPush}
+                          onClick={async () => {
+                            setTestingPush(true);
+                            setPushError(null);
+                            setPushMessage(null);
+                            try {
+                              const res = await api.sendTestPush();
+                              setPushMessage(
+                                res.sentCount > 0
+                                  ? `Sent test notification to ${res.sentCount} device(s).`
+                                  : 'No active device subscriptions found.',
+                              );
+                            } catch (err) {
+                              setPushError(
+                                err instanceof Error ? err.message : 'Test push failed.',
+                              );
+                            } finally {
+                              setTestingPush(false);
+                            }
+                          }}
+                          className="h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] hover:border-[#4D7C0F] text-[#1C1A17] text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          {testingPush && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4D7C0F]" />}
+                          <span>{testingPush ? 'Sending…' : 'Send Test Notification'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={pushBusy}
+                          onClick={async () => {
+                            setPushBusy(true);
+                            setPushError(null);
+                            setPushMessage(null);
+                            try {
+                              const reg = await navigator.serviceWorker.ready;
+                              const sub = await reg.pushManager.getSubscription();
+                              if (sub) {
+                                await api.unsubscribePush(sub.endpoint);
+                                await sub.unsubscribe();
+                              }
+                              setPushSubscribed(false);
+                              setPushMessage('Phone notifications disabled on this device.');
+                            } catch (err) {
+                              setPushError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Could not disable notifications.',
+                              );
+                            } finally {
+                              setPushBusy(false);
+                            }
+                          }}
+                          className="h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#F5B5B5] text-[#B91C1C] text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          {pushBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Disable</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {pushMessage && (
+                  <p className="text-[12.5px] text-[#365314] flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                    <span>{pushMessage}</span>
+                  </p>
+                )}
+                {pushError && (
+                  <p className="text-[12.5px] text-[#B91C1C]" role="alert">
+                    {pushError}
+                  </p>
+                )}
+              </div>
             </section>
           )}
         </div>

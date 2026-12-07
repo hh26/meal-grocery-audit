@@ -142,4 +142,46 @@ describe('OneStopMealPrep — Household Tasks & Morning Digest', () => {
     assert.match(digest.body.plainText, /Soak idli rice/);
     assert.match(digest.body.whatsappText, /Morning Kitchen & Home Digest/);
   });
+
+  it('supports push subscription CRUD and cron guard on /api/reminders', async () => {
+    const vapidRes = await request(instance.app)
+      .get('/api/reminders/vapid-public-key')
+      .set('x-test-user-id', 'push-user-1')
+      .expect(200);
+    assert.equal(typeof vapidRes.body.configured, 'boolean');
+
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/test-endpoint-1';
+    await request(instance.app)
+      .post('/api/reminders/subscribe')
+      .set('x-test-user-id', 'push-user-1')
+      .send({
+        endpoint,
+        keys: {
+          p256dh: 'test-p256dh-key',
+          auth: 'test-auth-key',
+        },
+      })
+      .expect(200);
+
+    const unsubRes = await request(instance.app)
+      .post('/api/reminders/unsubscribe')
+      .set('x-test-user-id', 'push-user-1')
+      .send({ endpoint })
+      .expect(200);
+    assert.equal(unsubRes.body.removed, true);
+
+    const prevSecret = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = 'cron-secret-123';
+    try {
+      await request(instance.app).get('/api/reminders/cron').expect(401);
+      const okCron = await request(instance.app)
+        .get('/api/reminders/cron')
+        .set('Authorization', 'Bearer cron-secret-123')
+        .expect(200);
+      assert.equal(okCron.body.ok, true);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = prevSecret;
+    }
+  });
 });

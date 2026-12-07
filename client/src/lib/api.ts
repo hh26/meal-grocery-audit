@@ -1068,4 +1068,36 @@ export const api = {
       body: JSON.stringify(patch),
     });
   },
+
+  getVapidPublicKey(): Promise<{ configured: boolean; publicKey: string | null }> {
+    return requestJson<{ configured: boolean; publicKey: string | null }>(
+      '/api/reminders/vapid-public-key',
+    );
+  },
+
+  subscribePush(sub: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  }): Promise<{ subscribed: true }> {
+    return requestJson<{ subscribed: true }>('/api/reminders/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(sub),
+    });
+  },
+
+  unsubscribePush(endpoint: string): Promise<{ removed: boolean }> {
+    return requestJson<{ removed: boolean }>('/api/reminders/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    });
+  },
+
+  sendTestPush(): Promise<{ sentCount: number; removedCount: number }> {
+    return requestJson<{ sentCount: number; removedCount: number }>(
+      '/api/reminders/test-push',
+      {
+        method: 'POST',
+      },
+    );
+  },
 };
