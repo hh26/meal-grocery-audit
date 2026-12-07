@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import request from 'supertest';
 import { createApp, type AppInstance } from '../server/src/app.js';
+import {
+  buildDailyReviewPayload,
+  buildTaskReminderPayload,
+} from '../server/src/services/pushService.js';
 
 describe('OneStopMealPrep — Household Tasks & Morning Digest', () => {
   let instance: AppInstance;
@@ -22,16 +26,18 @@ describe('OneStopMealPrep — Household Tasks & Morning Digest', () => {
         title: 'Boil drinking water',
         category: 'Chores',
         due_date: '2026-12-06',
+        due_time: '07:45',
         recurrence: 'daily',
         notes: 'Morning routine',
       })
       .expect(201);
 
     assert.equal(createDaily.body.task.title, 'Boil drinking water');
+    assert.equal(createDaily.body.task.due_time, '07:45');
     assert.equal(createDaily.body.task.recurrence, 'daily');
     assert.equal(createDaily.body.task.is_done, false);
 
-    // Completing a daily recurring task creates the next day's occurrence
+    // Completing a daily recurring task creates the next day's occurrence and preserves due_time
     const completeDaily = await request(instance.app)
       .patch(`/api/tasks/${createDaily.body.task.id}`)
       .set('x-test-user-id', 'tasks-user-1')
@@ -41,6 +47,7 @@ describe('OneStopMealPrep — Household Tasks & Morning Digest', () => {
     assert.equal(completeDaily.body.task.is_done, true);
     assert.ok(completeDaily.body.nextTask);
     assert.equal(completeDaily.body.nextTask.due_date, '2026-12-07');
+    assert.equal(completeDaily.body.nextTask.due_time, '07:45');
     assert.equal(completeDaily.body.nextTask.is_done, false);
 
     // Create weekly + monthly tasks and bulk-delete them
@@ -183,5 +190,48 @@ describe('OneStopMealPrep — Household Tasks & Morning Digest', () => {
       if (prevSecret === undefined) delete process.env.CRON_SECRET;
       else process.env.CRON_SECRET = prevSecret;
     }
+
+    // Verify dynamic payloads for Daily Review & Task Reminder (9:00 AM default vs specific time)
+    const reviewPayload = await buildDailyReviewPayload(
+      instance.dbClient,
+      'default-household',
+      '2026-12-07',
+    );
+    assert.match(reviewPayload.title, /Daily Review/);
+    assert.ok(reviewPayload.body.length > 0);
+
+    const defaultTimeTaskPayload = buildTaskReminderPayload(
+      [
+        {
+          id: 1,
+          title: 'Pay electricity bill',
+          category: 'Bills & Utilities',
+          due_date: '2026-12-07',
+          due_time: null,
+          last_notified_date: null,
+          notes: '',
+        },
+      ],
+      '2026-12-07',
+    );
+    assert.equal(defaultTimeTaskPayload.title, '⏰ Pay electricity bill');
+    assert.match(defaultTimeTaskPayload.body, /9:00 AM/);
+
+    const specificTimeTaskPayload = buildTaskReminderPayload(
+      [
+        {
+          id: 2,
+          title: 'Call plumber',
+          category: 'Home Maintenance',
+          due_date: '2026-12-07',
+          due_time: '16:30',
+          last_notified_date: null,
+          notes: 'Kitchen sink',
+        },
+      ],
+      '2026-12-07',
+    );
+    assert.match(specificTimeTaskPayload.body, /4:30 PM/);
+    assert.match(specificTimeTaskPayload.body, /Kitchen sink/);
   });
 });

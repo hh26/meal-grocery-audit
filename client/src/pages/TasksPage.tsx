@@ -63,6 +63,16 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function formatTime12h(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
 export function TasksPage({
   householdTasks,
   prepTasks,
@@ -83,6 +93,7 @@ export function TasksPage({
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<TaskCategory>('Chores');
   const [dueDate, setDueDate] = useState<string>(todayIso());
+  const [dueTime, setDueTime] = useState<string>('');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [notes, setNotes] = useState('');
   const [creating, setCreating] = useState(false);
@@ -161,11 +172,13 @@ export function TasksPage({
         title: title.trim(),
         category,
         due_date: dueDate || null,
+        due_time: dueTime || null,
         recurrence,
         notes: notes.trim(),
       });
       setTitle('');
       setNotes('');
+      setDueTime('');
       setRecurrence('none');
       setAddOpen(false);
     } catch (err) {
@@ -444,7 +457,12 @@ export function TasksPage({
                                   }`}
                                 >
                                   <Calendar className="w-3 h-3" strokeWidth={1.75} />
-                                  {isOverdue ? `Overdue (${task.due_date})` : isDueToday ? 'Today' : task.due_date}
+                                  {isOverdue
+                                    ? `Overdue (${task.due_date})`
+                                    : isDueToday
+                                      ? 'Today'
+                                      : task.due_date}
+                                  {task.due_time ? ` · ${formatTime12h(task.due_time)}` : ''}
                                 </span>
                               )}
                             </div>
@@ -685,27 +703,42 @@ export function TasksPage({
                     })}
                   </div>
                 </div>
-                <div className="relative">
-                  <input
-                    ref={dateInputRef}
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    onClick={() => dateInputRef.current?.showPicker?.()}
-                    className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      dateInputRef.current?.focus();
-                      dateInputRef.current?.showPicker?.();
-                    }}
-                    aria-label="Open date picker"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md hover:bg-[#E4DDD0]/50 flex items-center justify-center text-[#575148]"
-                  >
-                    <Calendar className="w-4 h-4" strokeWidth={1.75} />
-                  </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="relative">
+                    <input
+                      ref={dateInputRef}
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      onClick={() => dateInputRef.current?.showPicker?.()}
+                      className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dateInputRef.current?.focus();
+                        dateInputRef.current?.showPicker?.();
+                      }}
+                      aria-label="Open date picker"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md hover:bg-[#E4DDD0]/50 flex items-center justify-center text-[#575148]"
+                    >
+                      <Calendar className="w-4 h-4" strokeWidth={1.75} />
+                    </button>
+                  </div>
+
+                  <div>
+                    <input
+                      type="time"
+                      value={dueTime}
+                      onChange={(e) => setDueTime(e.target.value)}
+                      aria-label="Reminder time (defaults to 9:00 AM)"
+                      className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                    />
+                  </div>
                 </div>
+                <p className="mt-1 text-[11px] text-[#7A7267]">
+                  Leave time blank to get notified at 9:00 AM on the due date.
+                </p>
               </div>
 
               <div>

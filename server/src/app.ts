@@ -145,7 +145,10 @@ export function createApp(dbPath?: string): AppInstance {
           return;
         }
       }
-      const result = await sendDailyCronPush(dbClient);
+      const rawType = typeof req.query.type === 'string' ? req.query.type : 'all';
+      const cronType =
+        rawType === 'daily_review' || rawType === 'tasks' ? rawType : 'all';
+      const result = await sendDailyCronPush(dbClient, cronType);
       res.json({ ok: true, ...result });
     } catch (err) {
       next(err);

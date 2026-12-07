@@ -88,6 +88,7 @@ self.addEventListener('push', (event) => {
     title: 'OneStopMealPrep Morning Digest',
     body: 'Tap to see today’s meals, tasks, and shopping list.',
     url: '/',
+    tag: 'osmp-digest',
   };
 
   if (event.data) {
@@ -97,6 +98,7 @@ self.addEventListener('push', (event) => {
         title: parsed.title || payload.title,
         body: parsed.body || payload.body,
         url: parsed.url || payload.url,
+        tag: parsed.tag || payload.tag,
       };
     } catch {
       const text = event.data.text();
@@ -109,6 +111,7 @@ self.addEventListener('push', (event) => {
       body: payload.body,
       icon: '/icon.svg',
       badge: '/icon.svg',
+      tag: payload.tag,
       data: { url: payload.url },
     }),
   );

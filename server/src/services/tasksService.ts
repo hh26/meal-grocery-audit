@@ -12,6 +12,7 @@ interface HouseholdTaskRow {
   title: string;
   category: TaskCategory;
   due_date: string | null;
+  due_time: string | null;
   recurrence: TaskRecurrence;
   notes: string;
   is_done: number | boolean;
@@ -25,6 +26,7 @@ function mapTaskRow(row: HouseholdTaskRow): HouseholdTask {
     title: row.title,
     category: row.category,
     due_date: row.due_date ?? null,
+    due_time: row.due_time ?? null,
     recurrence: row.recurrence,
     notes: row.notes ?? '',
     is_done: Boolean(row.is_done),
@@ -55,10 +57,10 @@ function advanceDueDate(currentDate: string | null, recurrence: TaskRecurrence):
 
 export async function getTasks(db: DbClient, householdId: string): Promise<HouseholdTask[]> {
   const rows = await db.queryAll<HouseholdTaskRow>(
-    `SELECT id, title, category, due_date, recurrence, notes, is_done, completed_at, created_at
+    `SELECT id, title, category, due_date, due_time, recurrence, notes, is_done, completed_at, created_at
      FROM household_tasks
      WHERE household_id = ?
-     ORDER BY is_done ASC, CASE WHEN due_date IS NULL THEN 1 ELSE 0 END ASC, due_date ASC, id DESC`,
+     ORDER BY is_done ASC, CASE WHEN due_date IS NULL THEN 1 ELSE 0 END ASC, due_date ASC, CASE WHEN due_time IS NULL THEN 1 ELSE 0 END ASC, due_time ASC, id DESC`,
     [householdId]
   );
   return rows.map(mapTaskRow);
@@ -72,17 +74,18 @@ export async function createTask(
   const title = input.title.trim();
   const category = input.category ?? 'Chores';
   const dueDate = input.due_date && input.due_date.trim() ? input.due_date.trim() : null;
+  const dueTime = input.due_time && input.due_time.trim() ? input.due_time.trim() : null;
   const recurrence = input.recurrence ?? 'none';
   const notes = (input.notes ?? '').trim();
 
   const res = await db.run(
-    `INSERT INTO household_tasks (household_id, title, category, due_date, recurrence, notes, is_done)
-     VALUES (?, ?, ?, ?, ?, ?, 0)`,
-    [householdId, title, category, dueDate, recurrence, notes]
+    `INSERT INTO household_tasks (household_id, title, category, due_date, due_time, recurrence, notes, is_done)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
+    [householdId, title, category, dueDate, dueTime, recurrence, notes]
   );
 
   const row = await db.queryOne<HouseholdTaskRow>(
-    `SELECT id, title, category, due_date, recurrence, notes, is_done, completed_at, created_at
+    `SELECT id, title, category, due_date, due_time, recurrence, notes, is_done, completed_at, created_at
      FROM household_tasks
      WHERE household_id = ? AND id = ?`,
     [householdId, Number(res.lastInsertRowid)]
@@ -100,7 +103,7 @@ export async function updateTask(
   patch: UpdateHouseholdTaskInput
 ): Promise<{ task: HouseholdTask; nextTask: HouseholdTask | null } | null> {
   const existingRow = await db.queryOne<HouseholdTaskRow>(
-    `SELECT id, title, category, due_date, recurrence, notes, is_done, completed_at, created_at
+    `SELECT id, title, category, due_date, due_time, recurrence, notes, is_done, completed_at, created_at
      FROM household_tasks
      WHERE household_id = ? AND id = ?`,
     [householdId, id]
@@ -116,6 +119,12 @@ export async function updateTask(
         ? patch.due_date.trim()
         : null
       : existing.due_date;
+  const nextDueTime =
+    patch.due_time !== undefined
+      ? patch.due_time && patch.due_time.trim()
+        ? patch.due_time.trim()
+        : null
+      : existing.due_time;
   const nextRecurrence = patch.recurrence ?? existing.recurrence;
   const nextNotes = patch.notes !== undefined ? patch.notes.trim() : existing.notes;
   const nextIsDone = patch.is_done !== undefined ? patch.is_done : existing.is_done;
@@ -128,12 +137,13 @@ export async function updateTask(
 
   await db.run(
     `UPDATE household_tasks
-     SET title = ?, category = ?, due_date = ?, recurrence = ?, notes = ?, is_done = ?, completed_at = ?
+     SET title = ?, category = ?, due_date = ?, due_time = ?, recurrence = ?, notes = ?, is_done = ?, completed_at = ?
      WHERE household_id = ? AND id = ?`,
     [
       nextTitle,
       nextCategory,
       nextDueDate,
+      nextDueTime,
       nextRecurrence,
       nextNotes,
       nextIsDone ? 1 : 0,
@@ -144,7 +154,7 @@ export async function updateTask(
   );
 
   const updatedRow = await db.queryOne<HouseholdTaskRow>(
-    `SELECT id, title, category, due_date, recurrence, notes, is_done, completed_at, created_at
+    `SELECT id, title, category, due_date, due_time, recurrence, notes, is_done, completed_at, created_at
      FROM household_tasks
      WHERE household_id = ? AND id = ?`,
     [householdId, id]
@@ -158,6 +168,7 @@ export async function updateTask(
       title: nextTitle,
       category: nextCategory,
       due_date: scheduledDue,
+      due_time: nextDueTime,
       recurrence: nextRecurrence,
       notes: nextNotes,
     });

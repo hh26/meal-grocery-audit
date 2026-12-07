@@ -155,6 +155,8 @@ CREATE TABLE IF NOT EXISTS household_tasks (
   title TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'Chores' CHECK (category IN ('Chores','Bills & Utilities','Errands','Home Maintenance','Meal Prep')),
   due_date TEXT DEFAULT NULL,
+  due_time TEXT DEFAULT NULL,
+  last_notified_date TEXT DEFAULT NULL,
   recurrence TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none','daily','weekly','monthly')),
   notes TEXT NOT NULL DEFAULT '',
   is_done INTEGER NOT NULL DEFAULT 0,

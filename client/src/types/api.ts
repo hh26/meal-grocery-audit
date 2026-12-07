@@ -344,6 +344,7 @@ export interface HouseholdTask {
   title: string;
   category: TaskCategory;
   due_date: string | null;
+  due_time: string | null;
   recurrence: TaskRecurrence;
   notes: string;
   is_done: boolean;
@@ -355,6 +356,7 @@ export interface CreateHouseholdTaskInput {
   title: string;
   category?: TaskCategory;
   due_date?: string | null;
+  due_time?: string | null;
   recurrence?: TaskRecurrence;
   notes?: string;
 }
@@ -363,6 +365,7 @@ export interface UpdateHouseholdTaskInput {
   title?: string;
   category?: TaskCategory;
   due_date?: string | null;
+  due_time?: string | null;
   recurrence?: TaskRecurrence;
   notes?: string;
   is_done?: boolean;

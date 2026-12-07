@@ -583,7 +583,7 @@ export function DashboardPage({
                         </span>
                       </span>
                       <span className="text-[11px] text-[#7A7267] shrink-0">
-                        {task.category}
+                        {task.due_time ? `${task.due_time} · ` : ''}{task.category}
                       </span>
                     </button>
                   );

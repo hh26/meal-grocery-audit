@@ -29,6 +29,11 @@ const createTaskSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'due_date must be YYYY-MM-DD')
     .nullable()
     .optional(),
+  due_time: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/, 'due_time must be HH:MM')
+    .nullable()
+    .optional(),
   recurrence: taskRecurrenceSchema.optional(),
   notes: z.string().max(500).optional(),
 });
@@ -40,6 +45,11 @@ const updateTaskSchema = z
     due_date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'due_date must be YYYY-MM-DD')
+      .nullable()
+      .optional(),
+    due_time: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/, 'due_time must be HH:MM')
       .nullable()
       .optional(),
     recurrence: taskRecurrenceSchema.optional(),
