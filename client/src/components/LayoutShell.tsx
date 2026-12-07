@@ -138,7 +138,7 @@ export function LayoutShell({
   return (
     <div className="min-h-[100dvh] bg-[#FAF7F2] text-[#1C1A17] flex flex-col">
       {/* Single-Row Top Header Navigation */}
-      <header className="sticky top-0 z-30 h-14 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E4DDD0] px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 lg:gap-3">
+      <header className="sticky top-0 z-30 min-h-14 pt-[env(safe-area-inset-top,0px)] bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E4DDD0] px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 lg:gap-3">
         <div className="flex items-center gap-2 lg:gap-5 min-w-0 flex-1">
           <button
             type="button"
@@ -247,7 +247,7 @@ export function LayoutShell({
       </header>
 
       {/* Calm Centered Workspace */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-32 md:pb-12">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
         {(!isOnline || apiConnected === false) && (
           <div
             role="status"
@@ -323,27 +323,35 @@ export function LayoutShell({
       {/* Slide-over Co-pilot Drawer */}
       {rightPanel}
 
-      {/* Mobile Bottom Tab Bar */}
+      {/* Mobile Bottom Tab Bar (Safe-area aware for curved screens & home bar) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-t border-[#E4DDD0] grid grid-cols-6 px-1 py-1"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-md border-t border-[#E4DDD0] shadow-[0_-4px_20px_rgba(28,26,23,0.06)] grid grid-cols-6 gap-1 px-3 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] select-none"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.key;
+          const badge = getBadgeCount(item.key);
           return (
             <button
               key={item.key}
               type="button"
               onClick={() => onTabChange(item.key)}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-medium ${
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10.5px] font-medium transition-all active:scale-95 ${
                 isActive
-                  ? 'text-[#365314] bg-[#ECFCCB]'
-                  : 'text-[#575148]'
+                  ? 'text-[#365314] bg-[#ECFCCB] font-semibold'
+                  : 'text-[#575148] hover:bg-[#FAF7F2]'
               }`}
             >
-              <Icon className="w-4 h-4" strokeWidth={1.75} />
-              <span>{item.shortLabel}</span>
+              <span className="relative">
+                <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2 : 1.75} />
+                {badge !== null && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#4D7C0F] text-[#FAF7F2] font-mono-data text-[9px] leading-[15px] text-center">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
+              </span>
+              <span className="leading-none">{item.shortLabel}</span>
             </button>
           );
         })}
