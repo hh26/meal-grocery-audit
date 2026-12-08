@@ -174,7 +174,7 @@ export function SearchableCombobox<T = unknown>({
     <div ref={containerRef} className="relative w-full">
       <div className="relative flex items-center">
         <Search
-          className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
           strokeWidth={1.75}
         />
         <input
@@ -196,7 +196,7 @@ export function SearchableCombobox<T = unknown>({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className={`w-full ${heightClass} pl-9 pr-8 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] leading-normal focus:border-[#4D7C0F] focus:outline-none disabled:opacity-60`}
+          className={`w-full ${heightClass} pl-9 pr-8 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#6B6358] leading-normal focus:border-[#4D7C0F] focus:outline-none disabled:opacity-60`}
         />
         {value ? (
           <button
@@ -208,7 +208,7 @@ export function SearchableCombobox<T = unknown>({
               setOpen(true);
               inputRef.current?.focus();
             }}
-            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-[#7A7267] hover:text-[#1C1A17]"
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-[#6B6358] hover:text-[#1C1A17]"
           >
             <X className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -221,7 +221,7 @@ export function SearchableCombobox<T = unknown>({
               setOpen((prev) => !prev);
               inputRef.current?.focus();
             }}
-            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-[#7A7267] hover:text-[#1C1A17]"
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded flex items-center justify-center text-[#6B6358] hover:text-[#1C1A17]"
           >
             <ChevronDown className="w-4 h-4" strokeWidth={1.75} />
           </button>
@@ -234,7 +234,7 @@ export function SearchableCombobox<T = unknown>({
           className="absolute left-0 right-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_8px_24px_rgba(28,26,23,0.10)] divide-y divide-[#E4DDD0]"
         >
           {filtered.length === 0 && !showCreateRow ? (
-            <div className="px-3.5 py-2.5 text-[13px] text-[#7A7267]">
+            <div className="px-3.5 py-2.5 text-[13px] text-[#6B6358]">
               {emptyText}
             </div>
           ) : (
@@ -274,7 +274,7 @@ export function SearchableCombobox<T = unknown>({
                           {opt.label}
                         </div>
                         {opt.meta && (
-                          <div className="text-[11px] text-[#7A7267] truncate">
+                          <div className="text-[11px] text-[#6B6358] truncate">
                             {opt.meta}
                           </div>
                         )}

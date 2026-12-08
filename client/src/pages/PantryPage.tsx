@@ -27,6 +27,7 @@ import {
   type ComboboxOption,
 } from '../components/SearchableCombobox';
 import { SelectField } from '../components/SelectField';
+import { useToast } from '../components/ToastProvider';
 import { getShopLabel } from '../utils/shopLabels';
 
 export type PantryStatusFilter = 'all' | 'plenty' | 'low' | 'out' | 'use_soon';
@@ -210,6 +211,8 @@ export function PantryPage({
   const [editingQtyId, setEditingQtyId] = useState<number | null>(null);
   const [editingQtyValue, setEditingQtyValue] = useState('');
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const { showToast } = useToast();
   const [addOpen, setAddOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -425,6 +428,8 @@ export function PantryPage({
     setBusyRowId(item.id);
     try {
       await onUpdateItem(item.id, { status: nextStatus });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update pantry status.', 'error');
     } finally {
       setBusyRowId(null);
     }
@@ -434,6 +439,8 @@ export function PantryPage({
     setBusyRowId(item.id);
     try {
       await onUpdateItem(item.id, { use_soon: !Boolean(item.use_soon) });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update Use Soon flag.', 'error');
     } finally {
       setBusyRowId(null);
     }
@@ -451,15 +458,24 @@ export function PantryPage({
     setBusyRowId(item.id);
     try {
       await onUpdateItem(item.id, { quantity_label: trimmed });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update quantity.', 'error');
     } finally {
       setBusyRowId(null);
     }
   }
 
   async function handleDelete(item: PantryItem) {
+    if (confirmDeleteId !== item.id) {
+      setConfirmDeleteId(item.id);
+      return;
+    }
+    setConfirmDeleteId(null);
     setBusyRowId(item.id);
     try {
       await onDeleteItem(item.id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not delete pantry item.', 'error');
     } finally {
       setBusyRowId(null);
     }
@@ -481,7 +497,7 @@ export function PantryPage({
           <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
             Pantry
           </h1>
-          <p className="mt-1 text-[14px] text-[#7A7267]">
+          <p className="mt-1 text-[14px] text-[#6B6358]">
             {summary.total} tracked · {summary.low} running low · {summary.useSoon} use soon
           </p>
         </div>
@@ -497,7 +513,7 @@ export function PantryPage({
               type="button"
               onClick={() => setAddOpen((prev) => !prev)}
               aria-expanded={addOpen}
-              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
               <span>{addOpen ? 'Close' : 'Add Item'}</span>
@@ -737,7 +753,7 @@ export function PantryPage({
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
               placeholder="Optional (e.g. Amul, Aashirvaad)"
-              className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+              className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
             />
           </div>
 
@@ -1011,7 +1027,7 @@ export function PantryPage({
                       })()}
                     </div>
 
-                    <div className="text-[12px] text-[#7A7267]">
+                    <div className="text-[12px] text-[#6B6358]">
                       {getCategoryDisplayLabel(item.category)}
                     </div>
                     </div>
@@ -1083,7 +1099,7 @@ export function PantryPage({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleStatusSet(item, 'plenty')}
-                        className={`h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors ${
+                        className={`h-10 sm:h-7 px-3 sm:px-2.5 rounded-md text-[12px] font-medium transition-colors ${
                           item.status === 'plenty'
                             ? 'bg-[#4D7C0F] text-[#FAF7F2]'
                             : 'text-[#575148] hover:text-[#1C1A17]'
@@ -1095,7 +1111,7 @@ export function PantryPage({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleStatusSet(item, 'low')}
-                        className={`h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors ${
+                        className={`h-10 sm:h-7 px-3 sm:px-2.5 rounded-md text-[12px] font-medium transition-colors ${
                           item.status === 'low'
                             ? 'bg-[#B45309] text-[#FAF7F2]'
                             : 'text-[#575148] hover:text-[#1C1A17]'
@@ -1107,7 +1123,7 @@ export function PantryPage({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleStatusSet(item, 'out')}
-                        className={`h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors ${
+                        className={`h-10 sm:h-7 px-3 sm:px-2.5 rounded-md text-[12px] font-medium transition-colors ${
                           item.status === 'out'
                             ? 'bg-[#B91C1C] text-[#FAF7F2]'
                             : 'text-[#575148] hover:text-[#1C1A17]'
@@ -1122,10 +1138,22 @@ export function PantryPage({
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleDelete(item)}
-                      aria-label={`Delete ${item.name}`}
-                      className="w-9 h-9 sm:w-8 sm:h-8 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-40"
+                      aria-label={
+                        confirmDeleteId === item.id
+                          ? `Confirm delete ${item.name}`
+                          : `Delete ${item.name}`
+                      }
+                      className={`h-10 sm:h-8 rounded-md border flex items-center justify-center transition-colors disabled:opacity-40 ${
+                        confirmDeleteId === item.id
+                          ? 'px-2.5 bg-[#B91C1C] border-[#B91C1C] text-[#FAF7F2] text-[12px] font-medium'
+                          : 'w-10 sm:w-8 border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C]'
+                      }`}
                     >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                      {confirmDeleteId === item.id ? (
+                        <span>Delete?</span>
+                      ) : (
+                        <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                      )}
                     </button>
                     </div>
                   </div>

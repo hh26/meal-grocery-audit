@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Calendar,
   Check,
@@ -12,6 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { SelectField } from '../components/SelectField';
+import { useToast } from '../components/ToastProvider';
+import { getLocalDateIso } from '../utils/date';
 import type {
   CreateHouseholdTaskInput,
   HouseholdTask,
@@ -59,10 +61,6 @@ const RECURRENCE_OPTIONS: Array<{ value: TaskRecurrence; label: string }> = [
   { value: 'monthly', label: 'Monthly' },
 ];
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function formatTime12h(hhmm: string): string {
   const [hStr, mStr] = hhmm.split(':');
   const h = Number(hStr);
@@ -92,13 +90,24 @@ export function TasksPage({
   const [addOpen, setAddOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<TaskCategory>('Chores');
-  const [dueDate, setDueDate] = useState<string>(todayIso());
+  const [dueDate, setDueDate] = useState<string>(getLocalDateIso());
   const [dueTime, setDueTime] = useState<string>('');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
   const [notes, setNotes] = useState('');
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!addOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setAddOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [addOpen]);
 
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [busyPrepId, setBusyPrepId] = useState<number | null>(null);
@@ -107,7 +116,7 @@ export function TasksPage({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  const today = todayIso();
+  const today = getLocalDateIso();
   const q = searchQuery.trim().toLowerCase();
 
   const filteredHouseholdTasks = useMemo(() => {
@@ -192,15 +201,24 @@ export function TasksPage({
     setBusyTaskId(task.id);
     try {
       await onUpdateTask(task.id, { is_done: !task.is_done });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update task.', 'error');
     } finally {
       setBusyTaskId(null);
     }
   }
 
   async function handleDeleteSingle(id: number) {
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+    setConfirmDeleteId(null);
     setBusyTaskId(id);
     try {
       await onDeleteTask(id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not delete task.', 'error');
     } finally {
       setBusyTaskId(null);
     }
@@ -210,6 +228,8 @@ export function TasksPage({
     setBusyPrepId(task.id);
     try {
       await onTogglePrepTask(task.id, !task.is_done);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update prep task.', 'error');
     } finally {
       setBusyPrepId(null);
     }
@@ -219,6 +239,8 @@ export function TasksPage({
     setGeneratingPrep(true);
     try {
       await onGeneratePrepPlan();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not generate prep plan.', 'error');
     } finally {
       setGeneratingPrep(false);
     }
@@ -231,6 +253,8 @@ export function TasksPage({
       await onBulkDeleteTasks(Array.from(selectedIds));
       setSelectedIds(new Set());
       setSelectMode(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not delete selected tasks.', 'error');
     } finally {
       setBulkDeleting(false);
     }
@@ -244,7 +268,7 @@ export function TasksPage({
           <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
             Tasks &amp; Meal Prep
           </h1>
-          <p className="mt-1 text-[14px] text-[#7A7267]">
+          <p className="mt-1 text-[14px] text-[#6B6358]">
             {counts.active} active · {counts.dueToday} due today or overdue
           </p>
         </div>
@@ -282,7 +306,7 @@ export function TasksPage({
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-4 h-4" strokeWidth={1.75} />
             <span>Add Task</span>
@@ -355,7 +379,7 @@ export function TasksPage({
       )}
 
       {loading ? (
-        <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-8 text-center text-[14px] text-[#7A7267]">
+        <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-8 text-center text-[14px] text-[#6B6358]">
           Loading tasks…
         </div>
       ) : (
@@ -367,13 +391,13 @@ export function TasksPage({
                 <h2 className="font-display font-semibold text-[15px] text-[#1C1A17]">
                   Household Tasks
                 </h2>
-                <span className="font-mono-data text-[12px] text-[#7A7267]">
+                <span className="font-mono-data text-[12px] text-[#6B6358]">
                   {filteredHouseholdTasks.length}
                 </span>
               </div>
 
               {filteredHouseholdTasks.length === 0 ? (
-                <div className="p-6 text-center text-[13.5px] text-[#7A7267]">
+                <div className="p-6 text-center text-[13.5px] text-[#6B6358]">
                   No household tasks in this view.
                 </div>
               ) : (
@@ -432,7 +456,7 @@ export function TasksPage({
                             <div className="flex flex-wrap items-center gap-2">
                               <span
                                 className={`text-[14px] font-medium ${
-                                  task.is_done ? 'line-through text-[#7A7267]' : 'text-[#1C1A17]'
+                                  task.is_done ? 'line-through text-[#6B6358]' : 'text-[#1C1A17]'
                                 }`}
                               >
                                 {task.title}
@@ -453,7 +477,7 @@ export function TasksPage({
                                       ? 'bg-[#FEE2E2] text-[#991B1B]'
                                       : isDueToday
                                         ? 'bg-[#FEF3C7] text-[#92400E]'
-                                        : 'text-[#7A7267]'
+                                        : 'text-[#6B6358]'
                                   }`}
                                 >
                                   <Calendar className="w-3 h-3" strokeWidth={1.75} />
@@ -467,7 +491,7 @@ export function TasksPage({
                               )}
                             </div>
                             {task.notes && (
-                              <p className="mt-1 text-[12.5px] text-[#7A7267]">{task.notes}</p>
+                              <p className="mt-1 text-[12.5px] text-[#6B6358]">{task.notes}</p>
                             )}
                           </div>
                         </div>
@@ -477,10 +501,22 @@ export function TasksPage({
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleDeleteSingle(task.id)}
-                            aria-label={`Delete ${task.title}`}
-                            className="w-8 h-8 rounded-lg text-[#7A7267] hover:text-[#B91C1C] hover:bg-[#FEE2E2]/40 flex items-center justify-center shrink-0 disabled:opacity-50"
+                            aria-label={
+                              confirmDeleteId === task.id
+                                ? `Confirm delete ${task.title}`
+                                : `Delete ${task.title}`
+                            }
+                            className={`h-9 sm:h-8 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-50 transition-colors ${
+                              confirmDeleteId === task.id
+                                ? 'px-2.5 bg-[#B91C1C] text-[#FAF7F2] text-[12px] font-medium'
+                                : 'w-9 sm:w-8 text-[#6B6358] hover:text-[#B91C1C] hover:bg-[#FEE2E2]/40'
+                            }`}
                           >
-                            <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                            {confirmDeleteId === task.id ? (
+                              <span>Delete?</span>
+                            ) : (
+                              <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                            )}
                           </button>
                         )}
                       </li>
@@ -498,13 +534,13 @@ export function TasksPage({
                 <h2 className="font-display font-semibold text-[15px] text-[#1C1A17]">
                   Batch Meal Prep
                 </h2>
-                <span className="font-mono-data text-[12px] text-[#7A7267]">
+                <span className="font-mono-data text-[12px] text-[#6B6358]">
                   {filteredPrepTasks.length}
                 </span>
               </div>
 
               {filteredPrepTasks.length === 0 ? (
-                <div className="p-6 text-center text-[13.5px] text-[#7A7267]">
+                <div className="p-6 text-center text-[13.5px] text-[#6B6358]">
                   No meal prep tasks in this view. Click <strong>Generate Prep</strong> to pull tasks from your weekly meal plan.
                 </div>
               ) : (
@@ -543,7 +579,7 @@ export function TasksPage({
                             <div className="flex flex-wrap items-center gap-2">
                               <span
                                 className={`text-[14px] font-medium ${
-                                  task.is_done ? 'line-through text-[#7A7267]' : 'text-[#1C1A17]'
+                                  task.is_done ? 'line-through text-[#6B6358]' : 'text-[#1C1A17]'
                                 }`}
                               >
                                 {task.title}
@@ -551,13 +587,13 @@ export function TasksPage({
                               <span className="px-2 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] text-[11px] font-medium text-[#575148]">
                                 {task.category}
                               </span>
-                              <span className="inline-flex items-center gap-1 text-[11px] text-[#7A7267]">
+                              <span className="inline-flex items-center gap-1 text-[11px] text-[#6B6358]">
                                 <Clock className="w-3 h-3" strokeWidth={1.75} />
                                 {task.lead_time}
                               </span>
                             </div>
                             {task.storage_note && (
-                              <p className="mt-1 text-[12px] text-[#7A7267]">
+                              <p className="mt-1 text-[12px] text-[#6B6358]">
                                 {task.storage_note}
                               </p>
                             )}
@@ -595,6 +631,9 @@ export function TasksPage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-task-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAddOpen(false);
+          }}
         >
           <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-xl overflow-hidden">
             <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between">
@@ -661,23 +700,15 @@ export function TasksPage({
                     {[
                       {
                         label: 'Today',
-                        getDate: () => todayIso(),
+                        getDate: () => getLocalDateIso(),
                       },
                       {
                         label: 'Tomorrow',
-                        getDate: () => {
-                          const d = new Date();
-                          d.setDate(d.getDate() + 1);
-                          return d.toISOString().slice(0, 10);
-                        },
+                        getDate: () => getLocalDateIso(1),
                       },
                       {
                         label: 'Next Week',
-                        getDate: () => {
-                          const d = new Date();
-                          d.setDate(d.getDate() + 7);
-                          return d.toISOString().slice(0, 10);
-                        },
+                        getDate: () => getLocalDateIso(7),
                       },
                       {
                         label: 'None',
@@ -736,7 +767,7 @@ export function TasksPage({
                     />
                   </div>
                 </div>
-                <p className="mt-1 text-[11px] text-[#7A7267]">
+                <p className="mt-1 text-[11px] text-[#6B6358]">
                   Leave time blank to get notified at 9:00 AM on the due date.
                 </p>
               </div>
@@ -771,7 +802,7 @@ export function TasksPage({
                 <button
                   type="submit"
                   disabled={creating}
-                  className="h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
                   {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{creating ? 'Saving…' : 'Save Task'}</span>

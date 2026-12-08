@@ -177,7 +177,7 @@ export function LayoutShell({
                   }`}
                 >
                   <Icon
-                    className={`w-3.5 h-3.5 ${isActive ? 'text-[#4D7C0F]' : 'text-[#7A7267]'}`}
+                    className={`w-3.5 h-3.5 ${isActive ? 'text-[#4D7C0F]' : 'text-[#6B6358]'}`}
                     strokeWidth={1.75}
                   />
                   <span className="hidden lg:inline">{item.label}</span>
@@ -311,19 +311,19 @@ export function LayoutShell({
                           : 'Search pantry items…'
               }
               aria-label="Search current tab"
-              className="w-full h-10 pl-10 pr-12 rounded-xl bg-[#FFFFFF] border border-[#D0C6B4] shadow-[0_1px_2px_rgba(28,26,23,0.04)] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none transition-colors"
+              className="w-full h-10 pl-10 pr-12 rounded-xl bg-[#FFFFFF] border border-[#D0C6B4] shadow-[0_1px_2px_rgba(28,26,23,0.04)] text-[14px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none transition-colors"
             />
             {searchQuery ? (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A7267] hover:text-[#1C1A17] rounded"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#6B6358] hover:text-[#1C1A17] rounded"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             ) : (
-              <kbd className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[11px] text-[#7A7267] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+              <kbd className="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[11px] text-[#6B6358] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                 /
               </kbd>
             )}

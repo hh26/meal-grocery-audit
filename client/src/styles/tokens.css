@@ -10,11 +10,11 @@
   /* Ink (never #000000) */
   --ink-primary: #1C1A17;
   --ink-secondary: #575148;
-  --ink-muted: #7A7267;
+  --ink-muted: #6B6358;
 
   /* Restrained Accent: Curry-Leaf Lime (<80% saturation) */
   --accent-primary: #4D7C0F;
-  --accent-hover: #65A30D;
+  --accent-hover: #3F6212;
   --accent-soft: #ECFCCB;
   --accent-border: #BEF264;
   --accent-ink: #365314;

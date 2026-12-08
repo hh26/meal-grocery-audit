@@ -445,7 +445,7 @@ export function ChatCopilotPanel({
               >
                 <span className="text-[12px] font-medium truncate">{item.label}</span>
                 {item.hint && (
-                  <span className="text-[11px] text-[#7A7267] truncate shrink-0 max-w-[48%]">
+                  <span className="text-[11px] text-[#6B6358] truncate shrink-0 max-w-[48%]">
                     {item.hint}
                   </span>
                 )}
@@ -486,13 +486,13 @@ export function ChatCopilotPanel({
             placeholder='Ask /cook, +milk, or anything…'
             aria-label="Message Kitchen Co-pilot"
             disabled={sending}
-            className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+            className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
           />
           <button
             type="submit"
             disabled={sending || !draft.trim()}
             aria-label="Send message"
-            className="w-10 h-10 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] flex items-center justify-center shrink-0 disabled:opacity-40 transition-colors"
+            className="w-10 h-10 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] flex items-center justify-center shrink-0 disabled:opacity-40 transition-colors"
           >
             <ArrowUp className="w-4 h-4" strokeWidth={2} />
           </button>

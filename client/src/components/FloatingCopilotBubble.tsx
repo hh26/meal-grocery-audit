@@ -217,14 +217,16 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onLostPointerCapture={handlePointerUp}
         aria-label="Restore Kitchen Co-pilot bubble"
         title="Tap to bring back Co-pilot bubble"
         style={{ top: `${state.y}px` }}
-        className={`fixed z-40 touch-none select-none h-16 w-4 flex items-center justify-center bg-[#FFFFFF]/65 backdrop-blur-sm border border-[#E4DDD0]/90 shadow-sm hover:bg-[#FFFFFF]/85 transition-colors cursor-pointer ${
+        className={`fixed z-40 touch-none select-none h-16 w-7 flex items-center justify-center bg-[#FFFFFF]/80 backdrop-blur-sm border border-[#E4DDD0] shadow-sm hover:bg-[#FFFFFF] transition-colors cursor-pointer ${
           isLeft ? 'left-0 rounded-r-full border-l-0' : 'right-0 rounded-l-full border-r-0'
         }`}
       >
-        <span className="w-1 h-9 rounded-full bg-[#4D7C0F]/80" />
+        <span className="w-1.5 h-9 rounded-full bg-[#4D7C0F]/85" />
       </button>
     );
   }
@@ -235,6 +237,8 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handlePointerUp}
       aria-label="Open Kitchen Co-pilot"
       title="Tap to open Co-pilot · Drag anywhere or to screen edge to dock"
       style={{ left: `${state.x}px`, top: `${state.y}px` }}

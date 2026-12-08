@@ -214,6 +214,14 @@ export function OnboardingWizard({
     }
   }
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !submitting) onSkip();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onSkip, submitting]);
+
   const progressPct = Math.round((step / 7) * 100);
 
   return (
@@ -222,6 +230,9 @@ export function OnboardingWizard({
       role="dialog"
       aria-modal="true"
       aria-labelledby="wizard-step-heading"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) onSkip();
+      }}
     >
       <div className="w-full max-w-[780px] rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-[0_8px_24px_rgba(28,26,23,0.08)] overflow-hidden my-auto">
         {/* Top Progress Header */}
@@ -486,7 +497,7 @@ export function OnboardingWizard({
               <form onSubmit={handleAddCustomDislike} className="flex gap-2">
                 <div className="relative flex-1">
                   <Search
-                    className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                     strokeWidth={1.75}
                   />
                   <input
@@ -495,7 +506,7 @@ export function OnboardingWizard({
                     onChange={(e) => setDislikeSearch(e.target.value)}
                     placeholder="Filter or type an ingredient to exclude…"
                     aria-label="Search or add disliked ingredient"
-                    className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                    className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[14px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                   />
                 </div>
                 {dislikeSearch.trim() && (
@@ -607,7 +618,7 @@ export function OnboardingWizard({
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[180px]">
-                  <Search className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={pantrySearch}
@@ -664,7 +675,7 @@ export function OnboardingWizard({
                       >
                         <div className="min-w-0">
                           <div className="text-[13px] font-medium truncate">{item.name}</div>
-                          <div className="text-[11px] text-[#7A7267] truncate">
+                          <div className="text-[11px] text-[#6B6358] truncate">
                             {item.category}
                           </div>
                         </div>
@@ -702,7 +713,7 @@ export function OnboardingWizard({
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(7, s + 1))}
-              className="h-10 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="h-10 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               <span>Next</span>
               <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
@@ -712,7 +723,7 @@ export function OnboardingWizard({
               type="button"
               onClick={handleFinish}
               disabled={submitting}
-              className="h-10 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-60"
+              className="h-10 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-60"
             >
               <Sparkles className="w-4 h-4" strokeWidth={1.75} />
               <span>{submitting ? 'Building Your Plan…' : 'Create My Plan'}</span>

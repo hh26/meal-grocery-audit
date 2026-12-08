@@ -30,6 +30,7 @@ import {
   type ComboboxOption,
 } from '../components/SearchableCombobox';
 import { SelectField } from '../components/SelectField';
+import { useToast } from '../components/ToastProvider';
 import { ShopLabelsEditor } from '../components/ShopLabelsEditor';
 import { getQuickCommerceLinks } from '../utils/indianShopLinks';
 import { getShopLabel } from '../utils/shopLabels';
@@ -198,6 +199,8 @@ export function ChecklistPage({
   const [copied, setCopied] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const { showToast } = useToast();
 
   const { items, totals } = data;
   const itemsLeft = Math.max(0, totals.totalCount - totals.checkedCount);
@@ -526,15 +529,24 @@ export function ChecklistPage({
     setBusyRowId(item.id);
     try {
       await onUpdateItem(item.id, { is_checked: !item.is_checked });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update shopping item.', 'error');
     } finally {
       setBusyRowId(null);
     }
   }
 
   async function handleDelete(item: ChecklistItem) {
+    if (confirmDeleteId !== item.id) {
+      setConfirmDeleteId(item.id);
+      return;
+    }
+    setConfirmDeleteId(null);
     setBusyRowId(item.id);
     try {
       await onDeleteItem(item.id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not delete shopping item.', 'error');
     } finally {
       setBusyRowId(null);
     }
@@ -548,7 +560,7 @@ export function ChecklistPage({
           <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
             Shop List
           </h1>
-          <p className="mt-1 text-[14px] text-[#7A7267]">
+          <p className="mt-1 text-[14px] text-[#6B6358]">
             ~₹{totals.remainingInr} remaining · {itemsLeft} of {totals.totalCount} items left
           </p>
         </div>
@@ -564,7 +576,7 @@ export function ChecklistPage({
             type="button"
             onClick={() => setAddOpen((prev) => !prev)}
             aria-expanded={addOpen}
-            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             {addOpen ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
             <span>{addOpen ? 'Close' : 'Add Item'}</span>
@@ -819,7 +831,7 @@ export function ChecklistPage({
               value={brand}
               onChange={(e) => setBrand(e.target.value)}
               placeholder="e.g. Surf Excel, Amul"
-              className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+              className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
             />
           </div>
 
@@ -838,7 +850,7 @@ export function ChecklistPage({
               value={estimatedInr}
               onChange={(e) => setEstimatedInr(e.target.value)}
               placeholder="-"
-              className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+              className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
             />
           </div>
 
@@ -1195,7 +1207,7 @@ export function ChecklistPage({
                             <span
                               className={`text-[15px] font-medium ${
                                 item.is_checked
-                                  ? 'line-through text-[#7A7267]'
+                                  ? 'line-through text-[#6B6358]'
                                   : 'text-[#1C1A17]'
                               }`}
                             >
@@ -1266,7 +1278,7 @@ export function ChecklistPage({
                                     openBuyUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
                                   } w-44 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-lg py-1 z-30`}
                                 >
-                                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#7A7267] border-b border-[#EFE9DC]">
+                                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6358] border-b border-[#EFE9DC]">
                                     Order on
                                   </div>
                                   {links.map((link) => (
@@ -1279,7 +1291,7 @@ export function ChecklistPage({
                                       className="w-full px-3 py-2 text-[12px] font-medium text-[#1C1A17] hover:bg-[#FAF7F2] flex items-center justify-between transition-colors"
                                     >
                                       <span>{link.label}</span>
-                                      <ExternalLink className="w-3 h-3 text-[#7A7267]" strokeWidth={1.75} />
+                                      <ExternalLink className="w-3 h-3 text-[#6B6358]" strokeWidth={1.75} />
                                     </a>
                                   ))}
                                 </div>
@@ -1291,10 +1303,22 @@ export function ChecklistPage({
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleDelete(item)}
-                            aria-label={`Delete ${item.ingredient_name}`}
-                            className="w-10 h-10 rounded-lg border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
+                            aria-label={
+                              confirmDeleteId === item.id
+                                ? `Confirm delete ${item.ingredient_name}`
+                                : `Delete ${item.ingredient_name}`
+                            }
+                            className={`h-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
+                              confirmDeleteId === item.id
+                                ? 'px-2.5 bg-[#B91C1C] border-[#B91C1C] text-[#FAF7F2] text-[12px] font-medium'
+                                : 'w-10 border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C]'
+                            }`}
                           >
-                            <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                            {confirmDeleteId === item.id ? (
+                              <span>Delete?</span>
+                            ) : (
+                              <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                            )}
                           </button>
                         </div>
                       </div>
@@ -1321,7 +1345,7 @@ export function ChecklistPage({
             type="button"
             onClick={handleCompletePurchase}
             disabled={completing}
-            className="min-h-[40px] px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
+            className="min-h-[40px] px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
           >
             <Check className="w-4 h-4" strokeWidth={2} />
             <span>

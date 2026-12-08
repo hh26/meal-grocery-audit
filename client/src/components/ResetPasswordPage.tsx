@@ -53,7 +53,7 @@ export function ResetPasswordPage({ onComplete }: ResetPasswordPageProps) {
             <h1 className="text-[20px] font-bold tracking-tight text-[#1C1A17]">
               Reset Password
             </h1>
-            <p className="text-[12.5px] text-[#7A7267]">
+            <p className="text-[12.5px] text-[#6B6358]">
               Choose a new password for your OneStopMealPrep account
             </p>
           </div>
@@ -86,7 +86,7 @@ export function ResetPasswordPage({ onComplete }: ResetPasswordPageProps) {
                 New Password
               </span>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="password"
                   required
@@ -104,7 +104,7 @@ export function ResetPasswordPage({ onComplete }: ResetPasswordPageProps) {
                 Confirm New Password
               </span>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="password"
                   required

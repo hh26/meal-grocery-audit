@@ -105,7 +105,7 @@ export function ShopLabelsEditor({
               placeholder={INDIAN_LOCAL_SHOP_LABELS[bucket]}
               className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[14px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
             />
-            <p className="mt-1 text-[11px] text-[#7A7267]">
+            <p className="mt-1 text-[11px] text-[#6B6358]">
               {BUCKET_HINTS[bucket]}
             </p>
           </div>
@@ -131,7 +131,7 @@ export function ShopLabelsEditor({
         <button
           type="submit"
           disabled={saving}
-          className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors"
+          className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors"
         >
           {savedToast && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
           <span>

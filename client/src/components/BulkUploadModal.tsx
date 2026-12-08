@@ -825,7 +825,7 @@ export function BulkUploadModal({
                   ? 'Paste JSON array or CSV rows (name,category,shop_bucket,status,quantity_label,default_pack,is_perishable,estimated_inr)…'
                   : 'Paste JSON array of recipes…'
               }
-              className="w-full p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[12px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+              className="w-full p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[12px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
             />
           </div>
 
@@ -862,7 +862,7 @@ export function BulkUploadModal({
                     }`}
                   >
                     <div className="min-w-0">
-                      <span className="font-mono-data text-[#7A7267] mr-2">
+                      <span className="font-mono-data text-[#6B6358] mr-2">
                         #{r.row}
                       </span>
                       <span className="font-medium text-[#1C1A17]">
@@ -910,7 +910,7 @@ export function BulkUploadModal({
 
         {/* Footer */}
         <div className="px-6 py-4 bg-[#FAF7F2] border-t border-[#E4DDD0] flex items-center justify-between gap-3">
-          <span className="text-[12px] text-[#7A7267]">
+          <span className="text-[12px] text-[#6B6358]">
             {errorCount > 0
               ? 'Fix validation errors before importing.'
               : validCount > 0
@@ -929,7 +929,7 @@ export function BulkUploadModal({
               type="button"
               disabled={!canImport}
               onClick={handleImport}
-              className="h-9 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+              className="h-9 px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
             >
               <Upload className="w-4 h-4" strokeWidth={1.75} />
               {submitting

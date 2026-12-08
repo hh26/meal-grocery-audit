@@ -491,7 +491,7 @@ export function CookModeModal({
                         <span
                           className={`text-[14px] font-medium ${
                             checked
-                              ? 'line-through text-[#7A7267]'
+                              ? 'line-through text-[#6B6358]'
                               : 'text-[#1C1A17]'
                           }`}
                         >
@@ -538,7 +538,7 @@ export function CookModeModal({
                   <span className="font-mono-data text-[13px] font-semibold text-[#4D7C0F]">
                     Step {stepIndex + 1} of {steps.length}
                   </span>
-                  <span className="text-[12px] text-[#7A7267] hidden sm:inline">
+                  <span className="text-[12px] text-[#6B6358] hidden sm:inline">
                     Use ← / → keys to navigate
                   </span>
                 </div>
@@ -596,7 +596,7 @@ export function CookModeModal({
                   <button
                     type="button"
                     onClick={() => setStepIndex((i) => i + 1)}
-                    className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
+                    className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <span>Next Step</span>
                     <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
@@ -605,7 +605,7 @@ export function CookModeModal({
                   <button
                     type="button"
                     onClick={() => setShowFinishStage(true)}
-                    className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center gap-2 transition-colors"
+                    className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center gap-2 transition-colors"
                   >
                     <Check className="w-4 h-4" strokeWidth={2} />
                     <span>Finish & Update Pantry</span>
@@ -715,7 +715,7 @@ export function CookModeModal({
                   type="button"
                   onClick={handleFinishAndSubmit}
                   disabled={submittingFinish}
-                  className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center gap-2 disabled:opacity-60 transition-colors"
+                  className="min-h-[46px] px-5 rounded-xl bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center gap-2 disabled:opacity-60 transition-colors"
                 >
                   {submittingFinish ? (
                     <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />

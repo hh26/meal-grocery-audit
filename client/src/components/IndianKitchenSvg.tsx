@@ -67,11 +67,11 @@ export function IndianKitchenSvg({
             strokeWidth="1.25"
           />
           {/* Decorative Masala Dabba & Spice Jars on Shelf (non-interactive scene context) */}
-          <ellipse cx="78" cy="27" rx="22" ry="7" fill="#FFFFFF" stroke="#7A7267" strokeWidth="1.25" />
-          <rect x="56" y="16" width="44" height="11" rx="2" fill="#FFFFFF" stroke="#7A7267" strokeWidth="1.25" />
-          <rect x="116" y="13" width="18" height="21" rx="3" fill="#FFFFFF" stroke="#7A7267" strokeWidth="1.25" />
-          <rect x="140" y="13" width="18" height="21" rx="3" fill="#FFFFFF" stroke="#7A7267" strokeWidth="1.25" />
-          <rect x="164" y="15" width="18" height="19" rx="3" fill="#FFFFFF" stroke="#7A7267" strokeWidth="1.25" />
+          <ellipse cx="78" cy="27" rx="22" ry="7" fill="#FFFFFF" stroke="#6B6358" strokeWidth="1.25" />
+          <rect x="56" y="16" width="44" height="11" rx="2" fill="#FFFFFF" stroke="#6B6358" strokeWidth="1.25" />
+          <rect x="116" y="13" width="18" height="21" rx="3" fill="#FFFFFF" stroke="#6B6358" strokeWidth="1.25" />
+          <rect x="140" y="13" width="18" height="21" rx="3" fill="#FFFFFF" stroke="#6B6358" strokeWidth="1.25" />
+          <rect x="164" y="15" width="18" height="19" rx="3" fill="#FFFFFF" stroke="#6B6358" strokeWidth="1.25" />
 
           {/* Granite Countertop */}
           <rect

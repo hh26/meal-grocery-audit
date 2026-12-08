@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, Home, Loader2, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import type { HouseholdInfo } from '../lib/api';
 
@@ -78,12 +78,23 @@ export function HouseholdModal({
     }
   }
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#1C1A17]/40 backdrop-blur-[2px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Household & Sharing"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-lg bg-[#FFFFFF] border border-[#E4DDD0] rounded-2xl shadow-[0_12px_36px_rgba(28,26,23,0.16)] overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E4DDD0] bg-[#FAF7F2]">
@@ -93,7 +104,7 @@ export function HouseholdModal({
               <h2 className="text-[16px] font-semibold text-[#1C1A17]">
                 Shared Households
               </h2>
-              <p className="text-[12px] text-[#7A7267]">
+              <p className="text-[12px] text-[#6B6358]">
                 Share your pantry, meal plan, and shop list with family
               </p>
             </div>
@@ -150,7 +161,7 @@ export function HouseholdModal({
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex-1 min-w-[160px] flex items-center justify-between px-3 py-2 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4]">
-                  <span className="text-[12px] text-[#7A7267]">Invite Code</span>
+                  <span className="text-[12px] text-[#6B6358]">Invite Code</span>
                   <span className="font-mono-data text-[13.5px] font-semibold text-[#1C1A17] tracking-wider">
                     {active.invite_code}
                   </span>
@@ -243,7 +254,7 @@ export function HouseholdModal({
                           }}
                           aria-label={`Delete ${h.name}`}
                           title="Delete duplicate household"
-                          className="w-10 h-10 rounded-xl border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#FCA5A5] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center shrink-0 transition-colors"
+                          className="w-10 h-10 rounded-xl border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#FCA5A5] text-[#6B6358] hover:text-[#B91C1C] flex items-center justify-center shrink-0 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

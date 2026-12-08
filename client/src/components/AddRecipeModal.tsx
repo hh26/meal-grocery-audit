@@ -497,7 +497,7 @@ export function AddRecipeModal({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. Methi Thepla, Stuffed Capsicum, Khichdi"
-                    className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[15px] font-medium text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                    className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[15px] font-medium text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                     autoFocus
                   />
                 </div>
@@ -569,7 +569,7 @@ export function AddRecipeModal({
                       value={proteinGrams}
                       onChange={(e) => setProteinGrams(e.target.value)}
                       placeholder="0"
-                      className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                      className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -580,7 +580,7 @@ export function AddRecipeModal({
                       value={calories}
                       onChange={(e) => setCalories(e.target.value)}
                       placeholder="0"
-                      className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                      className="w-full h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -743,7 +743,7 @@ export function AddRecipeModal({
                       value={ing.amount}
                       onChange={(e) => updateIngredient(idx, 'amount', e.target.value)}
                       placeholder="1"
-                      className="min-w-0 w-full h-9 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                      className="min-w-0 w-full h-9 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                     />
                     <SelectField
                       value={ing.unit || 'g'}
@@ -770,14 +770,14 @@ export function AddRecipeModal({
                       type="button"
                       onClick={() => removeIngredient(idx)}
                       disabled={ingredients.length === 1}
-                      className="w-8 h-9 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-30 shrink-0"
+                      className="w-8 h-9 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-30 shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
                   </div>
                   );
                 })}
-                <div className="text-[11px] text-[#7A7267] mb-1">Name · Amount · Unit · Shop bucket</div>
+                <div className="text-[11px] text-[#6B6358] mb-1">Name · Amount · Unit · Shop bucket</div>
                 <button
                   type="button"
                   onClick={addIngredient}
@@ -803,7 +803,7 @@ export function AddRecipeModal({
                         type="button"
                         onClick={() => removeStep(idx)}
                         disabled={steps.length === 1}
-                        className="w-7 h-7 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-30"
+                        className="w-7 h-7 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C] flex items-center justify-center transition-colors disabled:opacity-30"
                       >
                         <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                       </button>
@@ -813,7 +813,7 @@ export function AddRecipeModal({
                       onChange={(e) => updateStep(idx, 'instruction', e.target.value)}
                       rows={2}
                       placeholder="e.g. Heat oil in a kadai, add jeera and let it splutter…"
-                      className="w-full px-3 py-2 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none resize-none"
+                      className="w-full px-3 py-2 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none resize-none"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -821,7 +821,7 @@ export function AddRecipeModal({
                         value={step.timerLabel}
                         onChange={(e) => updateStep(idx, 'timerLabel', e.target.value)}
                         placeholder="Timer label (e.g. Simmer)"
-                        className="h-8 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[12px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                        className="h-8 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[12px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                       />
                       <input
                         type="number"
@@ -829,7 +829,7 @@ export function AddRecipeModal({
                         value={step.timerSeconds}
                         onChange={(e) => updateStep(idx, 'timerSeconds', e.target.value)}
                         placeholder="Timer seconds (0 = none)"
-                        className="h-8 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[12px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                        className="h-8 px-2.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[12px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -852,7 +852,7 @@ export function AddRecipeModal({
                   Optional batch prep tasks (e.g. soak dals overnight, make masala base ahead). These appear in the Meal Prep page.
                 </p>
                 {prepTasks.length === 0 && (
-                  <p className="text-[13px] text-[#7A7267] italic">No prep tasks yet — add one below.</p>
+                  <p className="text-[13px] text-[#6B6358] italic">No prep tasks yet — add one below.</p>
                 )}
                 {prepTasks.map((pt, idx) => (
                   <div key={idx} className="rounded-xl border border-[#E4DDD0] p-3 space-y-2">
@@ -862,7 +862,7 @@ export function AddRecipeModal({
                         value={pt.title}
                         onChange={(e) => updatePrepTask(idx, 'title', e.target.value)}
                         placeholder="e.g. Soak Rajma overnight"
-                        className="flex-1 h-9 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                        className="flex-1 h-9 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                       />
                       <div className="w-40 shrink-0">
                         <SelectField
@@ -883,7 +883,7 @@ export function AddRecipeModal({
                       <button
                         type="button"
                         onClick={() => removePrepTask(idx)}
-                        className="w-9 h-9 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] flex items-center justify-center transition-colors"
+                        className="w-9 h-9 rounded-md border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C] flex items-center justify-center transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                       </button>
@@ -893,7 +893,7 @@ export function AddRecipeModal({
                       value={pt.storageNote}
                       onChange={(e) => updatePrepTask(idx, 'storageNote', e.target.value)}
                       placeholder="Storage note (e.g. Keep soaked, drain before cooking)"
-                      className="w-full h-8 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[12px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                      className="w-full h-8 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[12px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                     />
                   </div>
                 ))}
@@ -915,7 +915,7 @@ export function AddRecipeModal({
 
           {/* Footer */}
           <div className="px-4 sm:px-6 py-4 bg-[#FAF7F2] border-t border-[#E4DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-[12px] text-[#7A7267]">
+            <p className="text-[12px] text-[#6B6358]">
               Fill <strong>Basics</strong> then add ingredients &amp; steps for best results.
             </p>
             <div className="flex items-center justify-end gap-2 shrink-0">
@@ -929,7 +929,7 @@ export function AddRecipeModal({
               <button
                 type="submit"
                 disabled={saving || !title.trim()}
-                className="h-10 sm:h-9 px-4 sm:px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
+                className="h-10 sm:h-9 px-4 sm:px-5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
               >
                 <ChefHat className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 {saving

@@ -247,7 +247,7 @@ export function RecipePreviewDrawer({
                 <button
                   type="button"
                   onClick={() => onStartCookMode(recipe)}
-                  className="flex-1 min-w-[160px] min-h-[44px] px-4 rounded-xl bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                  className="flex-1 min-w-[160px] min-h-[44px] px-4 rounded-xl bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Play className="w-4 h-4" strokeWidth={2} />
                   <span>Start Cook Mode</span>
@@ -493,7 +493,7 @@ export function RecipePreviewDrawer({
                           <div className="text-[14px] text-[#1C1A17] font-medium">
                             {ing.name}
                             {ing.optional && (
-                              <span className="ml-1.5 text-[12px] font-normal text-[#7A7267]">
+                              <span className="ml-1.5 text-[12px] font-normal text-[#6B6358]">
                                 (optional)
                               </span>
                             )}
@@ -589,7 +589,7 @@ export function RecipePreviewDrawer({
                             <button
                               type="button"
                               onClick={() => toggleTimer(step.order)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12px] font-medium transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[12px] font-medium transition-colors"
                             >
                               {timerState.running ? (
                                 <>

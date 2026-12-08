@@ -1294,7 +1294,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setWizardOpen(true)}
-              className="h-8 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12px] font-medium transition-colors"
+              className="h-8 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[12px] font-medium transition-colors"
             >
               Launch Kitchen Wizard
             </button>
@@ -1320,7 +1320,7 @@ export function App() {
               <p className="font-display font-semibold text-[16px] text-[#1C1A17]">
                 Loading your house data…
               </p>
-              <p className="text-[13px] text-[#7A7267]">
+              <p className="text-[13px] text-[#6B6358]">
                 Fetching pantry, meal plan, tasks, and shopping list
               </p>
             </div>

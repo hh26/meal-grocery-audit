@@ -253,7 +253,7 @@ export function CookNowPage({
               <button
                 type="button"
                 onClick={onAddRecipe}
-                className="h-10 sm:h-9 px-3 sm:px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                className="h-10 sm:h-9 px-3 sm:px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
                 <Plus className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>Add Dish</span>
@@ -700,7 +700,7 @@ export function CookNowPage({
                         className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors ${
                           recipe.is_favorite
                             ? 'bg-[#FEE2E2] border-[#FECACA] text-[#B91C1C]'
-                            : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#7A7267] hover:text-[#B91C1C]'
+                            : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#6B6358] hover:text-[#B91C1C]'
                         }`}
                       >
                         <Heart
@@ -737,14 +737,14 @@ export function CookNowPage({
 
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#575148]">
                     <span className="inline-flex items-center gap-1 font-mono-data">
-                      <Clock className="w-3.5 h-3.5 text-[#7A7267]" strokeWidth={1.75} />
+                      <Clock className="w-3.5 h-3.5 text-[#6B6358]" strokeWidth={1.75} />
                       {totalTime}m
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono-data">
                       <Flame className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
                       {recipe.protein_grams}g protein
                     </span>
-                    <span className="text-[#7A7267]">{recipe.cuisine}</span>
+                    <span className="text-[#6B6358]">{recipe.cuisine}</span>
                   </div>
 
                   {recipe.missingIngredients.length > 0 && recipe.missingIngredients.length <= 2 && (

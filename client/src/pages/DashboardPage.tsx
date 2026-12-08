@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -30,6 +30,8 @@ import type {
   RecipeSuggestion,
 } from '../types/api';
 import type { ActiveTab } from '../components/LayoutShell';
+import { useToast } from '../components/ToastProvider';
+import { getLocalDateIso } from '../utils/date';
 
 interface DashboardPageProps {
   householdName?: string;
@@ -114,8 +116,18 @@ export function DashboardPage({
 
   const todayKey = JS_DAY_TO_PLAN_DAY[new Date().getDay()];
   const todayLabel = DAY_FULL_NAME[todayKey];
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getLocalDateIso();
   const query = searchQuery.trim().toLowerCase();
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    if (!digestOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setDigestOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [digestOpen]);
 
   const recipeById = useMemo(() => {
     const map = new Map<number, RecipeSuggestion>();
@@ -188,6 +200,8 @@ export function DashboardPage({
           ? `Added ${added} item${added === 1 ? '' : 's'} to your Shop List.`
           : 'Shop List is already up to date.',
       );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not sync Shop List.', 'error');
     } finally {
       setSyncing(false);
     }
@@ -197,6 +211,8 @@ export function DashboardPage({
     setBusyChecklistId(item.id);
     try {
       await onToggleChecklist(item);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update shopping item.', 'error');
     } finally {
       setBusyChecklistId(null);
     }
@@ -206,6 +222,8 @@ export function DashboardPage({
     setBusyPrepId(task.id);
     try {
       await onTogglePrep(task);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update prep task.', 'error');
     } finally {
       setBusyPrepId(null);
     }
@@ -215,6 +233,8 @@ export function DashboardPage({
     setBusyTaskId(task.id);
     try {
       await onToggleHouseholdTask(task);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update task.', 'error');
     } finally {
       setBusyTaskId(null);
     }
@@ -227,6 +247,9 @@ export function DashboardPage({
     try {
       const data = await onLoadMorningDigest();
       setDigest(data);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not load Morning Digest.', 'error');
+      setDigestOpen(false);
     } finally {
       setDigestLoading(false);
     }
@@ -275,7 +298,7 @@ export function DashboardPage({
             <button
               type="button"
               onClick={() => onNavigate('cook-now')}
-              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               <Flame className="w-4 h-4" strokeWidth={1.75} />
               <span>Cook Now</span>
@@ -290,7 +313,7 @@ export function DashboardPage({
             onClick={() => onNavigate('cook-now')}
             className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
           >
-            <div className="flex items-center justify-between text-[12px] text-[#7A7267]">
+            <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Ready to Cook</span>
               <Flame className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
             </div>
@@ -305,7 +328,7 @@ export function DashboardPage({
             onClick={onJumpToUseSoon}
             className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#F5D07A] p-3.5 transition-colors"
           >
-            <div className="flex items-center justify-between text-[12px] text-[#7A7267]">
+            <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Pantry Watch</span>
               <Package className="w-3.5 h-3.5 text-[#B45309]" strokeWidth={1.75} />
             </div>
@@ -322,7 +345,7 @@ export function DashboardPage({
             onClick={() => onNavigate('shop-list')}
             className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
           >
-            <div className="flex items-center justify-between text-[12px] text-[#7A7267]">
+            <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Shop List</span>
               <ShoppingBasket className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
             </div>
@@ -339,7 +362,7 @@ export function DashboardPage({
             onClick={() => onNavigate('tasks')}
             className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
           >
-            <div className="flex items-center justify-between text-[12px] text-[#7A7267]">
+            <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Tasks &amp; Prep</span>
               <CheckSquare className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
             </div>
@@ -387,7 +410,7 @@ export function DashboardPage({
                 <button
                   type="button"
                   onClick={() => onNavigate('meal-plan')}
-                  className="mt-2.5 h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                  className="mt-2.5 h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
                 >
                   <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>Plan This Week</span>
@@ -418,7 +441,7 @@ export function DashboardPage({
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#7A7267]">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#6B6358]">
                             {slot.meal_type}
                           </span>
                           {slot.is_cooked && (
@@ -429,7 +452,7 @@ export function DashboardPage({
                         </div>
                         <p
                           className={`mt-0.5 text-[14px] font-medium truncate ${
-                            hasMeal ? 'text-[#1C1A17]' : 'text-[#7A7267] italic'
+                            hasMeal ? 'text-[#1C1A17]' : 'text-[#6B6358] italic'
                           }`}
                         >
                           {title}
@@ -503,7 +526,7 @@ export function DashboardPage({
                             Top Pick
                           </span>
                         )}
-                        <span className="text-[11.5px] text-[#7A7267]">{recipe.cuisine}</span>
+                        <span className="text-[11.5px] text-[#6B6358]">{recipe.cuisine}</span>
                       </div>
                       <p className="mt-0.5 font-display font-semibold text-[15px] text-[#1C1A17] truncate">
                         {recipe.title}
@@ -520,7 +543,7 @@ export function DashboardPage({
                     <button
                       type="button"
                       onClick={() => onStartCookMode(recipe)}
-                      className="h-9 px-3 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12.5px] font-medium shrink-0 transition-colors"
+                      className="h-9 px-3 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[12.5px] font-medium shrink-0 transition-colors"
                     >
                       Cook Mode
                     </button>
@@ -552,7 +575,7 @@ export function DashboardPage({
             </div>
 
             {totalDueOrPrepCount === 0 ? (
-              <p className="text-[13px] text-[#7A7267]">
+              <p className="text-[13px] text-[#6B6358]">
                 All caught up — no tasks or prep due today.
               </p>
             ) : (
@@ -582,7 +605,7 @@ export function DashboardPage({
                           {task.title}
                         </span>
                       </span>
-                      <span className="text-[11px] text-[#7A7267] shrink-0">
+                      <span className="text-[11px] text-[#6B6358] shrink-0">
                         {task.due_time ? `${task.due_time} · ` : ''}{task.category}
                       </span>
                     </button>
@@ -642,7 +665,7 @@ export function DashboardPage({
             </div>
 
             {useSoonItems.length === 0 ? (
-              <p className="text-[13px] text-[#7A7267]">
+              <p className="text-[13px] text-[#6B6358]">
                 No perishables flagged as Use Soon.
               </p>
             ) : (
@@ -693,7 +716,7 @@ export function DashboardPage({
             )}
 
             {uncheckedShopItems.length === 0 ? (
-              <p className="text-[13px] text-[#7A7267]">
+              <p className="text-[13px] text-[#6B6358]">
                 All caught up — nothing pending on your Shop List.
               </p>
             ) : (
@@ -721,7 +744,7 @@ export function DashboardPage({
                           {item.ingredient_name}
                         </span>
                       </span>
-                      <span className="text-[11.5px] font-mono-data text-[#7A7267] shrink-0">
+                      <span className="text-[11.5px] font-mono-data text-[#6B6358] shrink-0">
                         {item.pack_label || item.shop_bucket}
                       </span>
                     </button>
@@ -750,6 +773,9 @@ export function DashboardPage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="morning-digest-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDigestOpen(false);
+          }}
         >
           <div className="w-full max-w-lg rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-xl overflow-hidden">
             <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between">
@@ -771,7 +797,7 @@ export function DashboardPage({
 
             <div className="p-5 space-y-4">
               {digestLoading || !digest ? (
-                <div className="py-8 flex items-center justify-center gap-2 text-[13.5px] text-[#7A7267]">
+                <div className="py-8 flex items-center justify-center gap-2 text-[13.5px] text-[#6B6358]">
                   <Loader2 className="w-4 h-4 animate-spin text-[#4D7C0F]" />
                   <span>Building today&apos;s digest…</span>
                 </div>
@@ -791,12 +817,12 @@ export function DashboardPage({
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-[#575148]" />
                       )}
-                      <span>{copiedMode === 'plain' ? 'Copied Email!' : 'Copy Plain Text'}</span>
+                      <span>{copiedMode === 'plain' ? 'Copied!' : 'Copy Plain Text'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleCopyDigest('wa')}
-                      className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5"
+                      className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5"
                     >
                       {copiedMode === 'wa' ? (
                         <Check className="w-3.5 h-3.5" />

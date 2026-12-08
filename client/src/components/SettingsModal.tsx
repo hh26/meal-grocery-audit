@@ -176,8 +176,8 @@ export function SettingsModal({
                   Gemini Kitchen Co-pilot
                 </h3>
               </div>
-              <span className="font-mono-data text-[12px] px-2 py-0.5 rounded bg-[#F2ECE1] border border-[#E4DDD0] text-[#575148]">
-                {status.model || 'gemini-4-hydrogen'}
+              <span className="text-[11.5px] font-medium px-2.5 py-0.5 rounded-full bg-[#F2ECE1] border border-[#E4DDD0] text-[#575148]">
+                BYOK Key
               </span>
             </div>
 
@@ -206,12 +206,12 @@ export function SettingsModal({
                 }
                 aria-label="Gemini API key"
                 autoComplete="off"
-                className="w-full sm:flex-1 h-11 sm:h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                className="w-full sm:flex-1 h-11 sm:h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] font-mono-data text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={savingKey}
-                className="h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium shrink-0 disabled:opacity-60 transition-colors"
+                className="h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium shrink-0 disabled:opacity-60 transition-colors"
               >
                 {savingKey ? 'Saving…' : 'Save Key'}
               </button>
@@ -294,7 +294,7 @@ export function SettingsModal({
                   onChange={(e) => setRemEmail(e.target.value)}
                   placeholder="you@example.com"
                   aria-label="Digest email address"
-                  className="sm:col-span-6 h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#7A7267] focus:border-[#4D7C0F] focus:outline-none"
+                  className="sm:col-span-6 h-10 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                 />
                 <input
                   type="time"
@@ -306,7 +306,7 @@ export function SettingsModal({
                 <button
                   type="submit"
                   disabled={savingRem}
-                  className="sm:col-span-3 h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors"
+                  className="sm:col-span-3 h-10 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors"
                 >
                   {savingRem && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{savingRem ? 'Saving…' : 'Save Digest'}</span>
@@ -340,18 +340,17 @@ export function SettingsModal({
                     </span>
                   )}
                 </div>
-                <p className="text-[12px] text-[#7A7267]">
+                <p className="text-[12px] text-[#6B6358]">
                   Works on Android Chrome and iPhone/iPad (after adding the app to your Home Screen).
                 </p>
 
                 {!pushSupported ? (
-                  <p className="text-[12.5px] text-[#7A7267]">
+                  <p className="text-[12.5px] text-[#6B6358]">
                     Web Push is not supported in this browser. On iPhone, tap Share → Add to Home Screen first.
                   </p>
                 ) : pushConfigured === false ? (
                   <p className="text-[12.5px] text-[#92400E] bg-[#FEF3C7] border border-[#F5D07A] rounded-lg px-3 py-2">
-                    Add <code className="font-mono-data">VAPID_PUBLIC_KEY</code> and{' '}
-                    <code className="font-mono-data">VAPID_PRIVATE_KEY</code> in Vercel Environment Variables to enable phone push alerts.
+                    Phone push notifications are not configured on this server yet. You can still copy your Morning Digest from the Home tab anytime.
                   </p>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
@@ -405,7 +404,7 @@ export function SettingsModal({
                             setPushBusy(false);
                           }
                         }}
-                        className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+                        className="h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[12.5px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
                       >
                         {pushBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         <span>{pushBusy ? 'Enabling…' : 'Enable Phone Notifications'}</span>

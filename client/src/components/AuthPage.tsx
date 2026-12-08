@@ -80,7 +80,7 @@ export function AuthPage() {
             <h1 className="text-[20px] font-bold tracking-tight text-[#1C1A17]">
               OneStopMealPrep
             </h1>
-            <p className="text-[12.5px] text-[#7A7267]">
+            <p className="text-[12.5px] text-[#6B6358]">
               Indian Kitchen &amp; Meal Co-pilot — synced across devices
             </p>
           </div>
@@ -135,7 +135,7 @@ export function AuthPage() {
           <label className="block space-y-1.5">
             <span className="text-[12.5px] font-medium text-[#575148]">Email</span>
             <div className="relative">
-              <Mail className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Mail className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="email"
                 required
@@ -166,7 +166,7 @@ export function AuthPage() {
                 )}
               </div>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="password"
                   required
@@ -213,7 +213,7 @@ export function AuthPage() {
           <>
             <div className="relative flex items-center justify-center">
               <div className="border-t border-[#E4DDD0] w-full" />
-              <span className="bg-[#FFFFFF] px-3 text-[11.5px] text-[#7A7267] uppercase tracking-wider shrink-0">
+              <span className="bg-[#FFFFFF] px-3 text-[11.5px] text-[#6B6358] uppercase tracking-wider shrink-0">
                 or
               </span>
               <div className="border-t border-[#E4DDD0] w-full" />
@@ -231,7 +231,7 @@ export function AuthPage() {
           </>
         )}
 
-        <p className="text-[11.5px] text-[#7A7267] text-center leading-relaxed">
+        <p className="text-[11.5px] text-[#6B6358] text-center leading-relaxed">
           Your pantry, recipes, meal plans, and shopping lists are private to your household and encrypted in transit.
         </p>
       </div>

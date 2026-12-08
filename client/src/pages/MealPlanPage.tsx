@@ -394,7 +394,7 @@ export function MealPlanPage({
           <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
             Weekly Meal Plan
           </h1>
-          <p className="mt-1 text-[14px] text-[#7A7267]">
+          <p className="mt-1 text-[14px] text-[#6B6358]">
             {profile.servings} servings · {profile.cooking_days.length} cooking days
             {profile.dietary.length > 0 ? ` · ${profile.dietary.join(', ')}` : ''}
           </p>
@@ -415,7 +415,7 @@ export function MealPlanPage({
               type="button"
               onClick={() => setRegenMenuOpen((prev) => !prev)}
               disabled={regenerating}
-              className="h-10 sm:h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              className="h-10 sm:h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
             >
               <Sparkles className="w-4 h-4" strokeWidth={1.75} />
               <span>{regenerating ? 'Generating…' : 'Regenerate'}</span>
@@ -551,7 +551,7 @@ export function MealPlanPage({
                       mealTypes: regenMeals,
                     })
                   }
-                  className="w-full h-9 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium disabled:opacity-50 transition-colors"
+                  className="w-full h-9 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium disabled:opacity-50 transition-colors"
                 >
                   Regenerate Selected ({regenDays.length}d × {regenMeals.length}m)
                 </button>
@@ -640,7 +640,7 @@ export function MealPlanPage({
               type="button"
               onClick={() => void handleRegenerate()}
               disabled={regenerating}
-              className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium"
+              className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium"
             >
               {regenerating ? 'Generating…' : 'Generate Weekly Plan'}
             </button>
@@ -806,7 +806,7 @@ export function MealPlanPage({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
-                        <span className="lg:hidden text-[11px] font-semibold text-[#7A7267]">
+                        <span className="lg:hidden text-[11px] font-semibold text-[#6B6358]">
                           {col.label}
                         </span>
                         {dishes.length > 1 && (
@@ -859,7 +859,7 @@ export function MealPlanPage({
 
                     {dishes.length === 0 ? (
                       <div className="flex-1 flex items-center justify-between gap-2 py-1">
-                        <span className="text-[13px] text-[#7A7267]">
+                        <span className="text-[13px] text-[#6B6358]">
                           {isCookingDay ? 'Open slot' : 'Rest / Leftovers'}
                         </span>
                         <button
@@ -894,7 +894,7 @@ export function MealPlanPage({
                                     onClick={() => onSelectRecipe(dRecipe)}
                                     className={`text-left font-medium text-[14px] leading-snug hover:text-[#4D7C0F] transition-colors ${
                                       dish.is_cooked
-                                        ? 'line-through text-[#7A7267]'
+                                        ? 'line-through text-[#6B6358]'
                                         : 'text-[#1C1A17]'
                                     }`}
                                   >
@@ -904,7 +904,7 @@ export function MealPlanPage({
                                   <span
                                     className={`font-medium text-[14px] leading-snug ${
                                       dish.is_cooked
-                                        ? 'line-through text-[#7A7267]'
+                                        ? 'line-through text-[#6B6358]'
                                         : 'text-[#1C1A17]'
                                     }`}
                                   >
@@ -966,7 +966,7 @@ export function MealPlanPage({
                                     onClick={() => handleRemoveSlotDish(slot, dish.id)}
                                     aria-label={`Remove ${dTitle}`}
                                     title="Remove dish"
-                                    className="h-8 sm:h-7 w-8 sm:w-7 rounded border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#7A7267] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors"
+                                    className="h-8 sm:h-7 w-8 sm:w-7 rounded border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                                   </button>
@@ -1047,7 +1047,7 @@ export function MealPlanPage({
             <div className="p-4 border-b border-[#E4DDD0] space-y-3">
               <div className="relative">
                 <Search
-                  className="w-4 h-4 text-[#7A7267] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   strokeWidth={1.75}
                 />
                 <input

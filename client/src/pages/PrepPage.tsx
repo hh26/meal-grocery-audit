@@ -138,7 +138,7 @@ export function PrepPage({
           <h1 className="font-display font-semibold text-[26px] sm:text-[28px] leading-tight text-[#1C1A17]">
             Meal Prep
           </h1>
-          <p className="mt-1 text-[14px] text-[#7A7267]">
+          <p className="mt-1 text-[14px] text-[#6B6358]">
             {doneCount} of {tasks.length} tasks done ({completionPct}%)
           </p>
         </div>
@@ -147,7 +147,7 @@ export function PrepPage({
           type="button"
           onClick={handleGenerate}
           disabled={generating}
-          className="h-10 sm:h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#65A30D] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
+          className="h-10 sm:h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-colors disabled:opacity-60"
         >
           {generating ? (
             <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
@@ -276,7 +276,7 @@ export function PrepPage({
                             <span
                               className={`text-[15px] font-medium ${
                                 task.is_done
-                                  ? 'line-through text-[#7A7267]'
+                                  ? 'line-through text-[#6B6358]'
                                   : 'text-[#1C1A17]'
                               }`}
                             >
@@ -295,7 +295,7 @@ export function PrepPage({
                             )}
                           </div>
 
-                          <div className="text-[12px] text-[#7A7267]">
+                          <div className="text-[12px] text-[#6B6358]">
                             Lead time: {task.lead_time}
                           </div>
                         </div>
