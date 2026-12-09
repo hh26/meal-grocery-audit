@@ -88,6 +88,22 @@ const DEFAULT_HOUSEHOLD_CATALOG: HouseholdCatalogEntry[] = [
   { name: 'Scrubber', packLabel: '1 pack', estimatedInr: 0 },
 ];
 
+const FREQUENT_STAPLES: Array<{
+  name: string;
+  shopBucket: ShopBucket;
+  packLabel: string;
+  estimatedInr: number;
+}> = [
+  { name: 'Milk', shopBucket: 'Dairy', packLabel: '1L', estimatedInr: 65 },
+  { name: 'Curd / Dahi', shopBucket: 'Dairy', packLabel: '500g', estimatedInr: 45 },
+  { name: 'Coriander', shopBucket: 'Sabzi Mandi', packLabel: '1 bunch', estimatedInr: 20 },
+  { name: 'Tomato', shopBucket: 'Sabzi Mandi', packLabel: '1 kg', estimatedInr: 40 },
+  { name: 'Onion', shopBucket: 'Sabzi Mandi', packLabel: '1 kg', estimatedInr: 45 },
+  { name: 'Bread', shopBucket: 'Quick-Commerce', packLabel: '1 pack', estimatedInr: 45 },
+  { name: 'Eggs', shopBucket: 'Quick-Commerce', packLabel: '6 pcs', estimatedInr: 50 },
+  { name: 'Paneer', shopBucket: 'Dairy', packLabel: '200g', estimatedInr: 95 },
+];
+
 function loadHouseholdCatalog(): HouseholdCatalogEntry[] {
   if (typeof window === 'undefined') return DEFAULT_HOUSEHOLD_CATALOG;
   try {
@@ -189,6 +205,7 @@ export function ChecklistPage({
     loadHouseholdCatalog(),
   );
   const [adding, setAdding] = useState(false);
+  const [quickAddingStaple, setQuickAddingStaple] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const [syncing, setSyncing] = useState(false);
@@ -652,6 +669,65 @@ export function ChecklistPage({
         </div>
       </div>
 
+      {/* Quick-add Usually Bought staples */}
+      {itemTypeFilter !== 'household' && (() => {
+        const activeNames = new Set(
+          items
+            .filter((i) => !i.is_checked)
+            .map((i) => i.ingredient_name.trim().toLowerCase()),
+        );
+        const availableStaples = FREQUENT_STAPLES.filter(
+          (s) => !activeNames.has(s.name.toLowerCase()),
+        );
+        if (availableStaples.length === 0) return null;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11.5px] font-medium text-[#6B6358] mr-1">
+              Usually bought:
+            </span>
+            {availableStaples.map((staple) => {
+              const isBusy = quickAddingStaple === staple.name;
+              return (
+                <button
+                  key={staple.name}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    setQuickAddingStaple(staple.name);
+                    try {
+                      await onAddItem({
+                        ingredient_name: staple.name,
+                        item_type: 'grocery',
+                        shop_bucket: staple.shopBucket,
+                        pack_label: staple.packLabel,
+                        estimated_inr: staple.estimatedInr,
+                        source: 'manual',
+                      });
+                      showToast(`Added ${staple.name}`, 'success');
+                    } catch (err) {
+                      showToast(
+                        err instanceof Error ? err.message : `Could not add ${staple.name}`,
+                        'error',
+                      );
+                    } finally {
+                      setQuickAddingStaple(null);
+                    }
+                  }}
+                  className="h-8 px-2.5 rounded-full bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#4D7C0F] hover:bg-[#ECFCCB]/50 text-[12px] text-[#1C1A17] inline-flex items-center gap-1 transition-colors disabled:opacity-60"
+                >
+                  {isBusy ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[#4D7C0F]" strokeWidth={2} />
+                  ) : (
+                    <Plus className="w-3 h-3 text-[#4D7C0F]" strokeWidth={2} />
+                  )}
+                  <span>{staple.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {/* Customize Shop Names Panel */}
       {customizeOpen && (
         <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] p-4 sm:p-5">
@@ -987,6 +1063,65 @@ export function ChecklistPage({
         })}
         </div>
       </div>
+
+      {/* Quick-add Usually Bought staples */}
+      {itemTypeFilter !== 'household' && (() => {
+        const activeNames = new Set(
+          items
+            .filter((i) => !i.is_checked)
+            .map((i) => i.ingredient_name.trim().toLowerCase()),
+        );
+        const availableStaples = FREQUENT_STAPLES.filter(
+          (s) => !activeNames.has(s.name.toLowerCase()),
+        );
+        if (availableStaples.length === 0) return null;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11.5px] font-medium text-[#6B6358] mr-1">
+              Usually bought:
+            </span>
+            {availableStaples.map((staple) => {
+              const isBusy = quickAddingStaple === staple.name;
+              return (
+                <button
+                  key={staple.name}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    setQuickAddingStaple(staple.name);
+                    try {
+                      await onAddItem({
+                        ingredient_name: staple.name,
+                        item_type: 'grocery',
+                        shop_bucket: staple.shopBucket,
+                        pack_label: staple.packLabel,
+                        estimated_inr: staple.estimatedInr,
+                        source: 'manual',
+                      });
+                      showToast(`Added ${staple.name}`, 'success');
+                    } catch (err) {
+                      showToast(
+                        err instanceof Error ? err.message : `Could not add ${staple.name}`,
+                        'error',
+                      );
+                    } finally {
+                      setQuickAddingStaple(null);
+                    }
+                  }}
+                  className="h-8 px-2.5 rounded-full bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#4D7C0F] hover:bg-[#ECFCCB]/50 text-[12px] text-[#1C1A17] inline-flex items-center gap-1 transition-colors disabled:opacity-60"
+                >
+                  {isBusy ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[#4D7C0F]" strokeWidth={2} />
+                  ) : (
+                    <Plus className="w-3 h-3 text-[#4D7C0F]" strokeWidth={2} />
+                  )}
+                  <span>{staple.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* API Error Banner */}
       {error && (

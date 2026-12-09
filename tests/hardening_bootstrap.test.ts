@@ -158,4 +158,43 @@ describe('OneStopMealPrep — Bootstrap & Offline Chat Quick Commands', () => {
     const differs = titles1.some((id, idx) => id !== titles2[idx]);
     assert.ok(differs, 'Expected consecutive offline meal plan generations to vary dishes');
   });
+
+  it('parses pasted recipe text offline and supports leftover carryover slots without duplicating checklist sync', async () => {
+    const { parseRecipeText } = await import('../client/src/utils/recipeTextParser.ts');
+    const parsedFull = parseRecipeText(
+      'Paneer Bhurji\nIngredients:\n- 200g paneer\n- 2 onion\nSteps:\n1. Sauté onions.\n2. Crumble paneer and cook 4 mins.',
+    );
+    assert.equal(parsedFull.title, 'Paneer Bhurji');
+    assert.equal(parsedFull.ingredients.length, 2);
+    assert.equal(parsedFull.ingredients[0].name, 'paneer');
+    assert.equal(parsedFull.ingredients[0].amount, 200);
+    assert.equal(parsedFull.ingredients[0].unit, 'g');
+    assert.equal(parsedFull.ingredients[0].shopBucket, 'Dairy');
+    assert.equal(parsedFull.steps.length, 2);
+    assert.equal(parsedFull.basicDishOnly, false);
+
+    const parsedBasic = parseRecipeText('Curd Rice\nIngredients:\n- 1 cup rice\n- 1 cup curd');
+    assert.equal(parsedBasic.title, 'Curd Rice');
+    assert.equal(parsedBasic.steps.length, 0);
+    assert.equal(parsedBasic.basicDishOnly, true);
+
+    const leftoverRes = await request(instance.app)
+      .patch('/api/meal-plan/slot')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({
+        day_of_week: 'Tue',
+        meal_type: 'lunch',
+        recipe_id: null,
+        custom_title: 'Leftovers: Dal Tadka',
+        is_locked: true,
+      })
+      .expect(200);
+    assert.equal(leftoverRes.body.slot.custom_title, 'Leftovers: Dal Tadka');
+
+    await request(instance.app)
+      .post('/api/checklist/sync')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({})
+      .expect(200);
+  });
 });

@@ -1,21 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2, Sparkles, X } from 'lucide-react';
-import { AddRecipeModal } from './components/AddRecipeModal';
 import { AuthPage } from './components/AuthPage';
 import { ResetPasswordPage } from './components/ResetPasswordPage';
-import {
-  BulkUploadModal,
-  type BulkUploadMode,
-} from './components/BulkUploadModal';
-import { ChatCopilotPanel } from './components/ChatCopilotPanel';
-import { CookModeModal } from './components/CookModeModal';
+import type { BulkUploadMode } from './components/BulkUploadModal';
 import { FloatingCopilotBubble } from './components/FloatingCopilotBubble';
-import { HouseholdModal } from './components/HouseholdModal';
 import { LayoutShell, type ActiveTab } from './components/LayoutShell';
-import { OnboardingWizard } from './components/OnboardingWizard';
-import { RecipePreviewDrawer } from './components/RecipePreviewDrawer';
-import { SettingsModal } from './components/SettingsModal';
+
+const AddRecipeModal = lazy(() =>
+  import('./components/AddRecipeModal').then((m) => ({ default: m.AddRecipeModal })),
+);
+const BulkUploadModal = lazy(() =>
+  import('./components/BulkUploadModal').then((m) => ({ default: m.BulkUploadModal })),
+);
+const ChatCopilotPanel = lazy(() =>
+  import('./components/ChatCopilotPanel').then((m) => ({ default: m.ChatCopilotPanel })),
+);
+const CookModeModal = lazy(() =>
+  import('./components/CookModeModal').then((m) => ({ default: m.CookModeModal })),
+);
+const HouseholdModal = lazy(() =>
+  import('./components/HouseholdModal').then((m) => ({ default: m.HouseholdModal })),
+);
+const OnboardingWizard = lazy(() =>
+  import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
+);
+const RecipePreviewDrawer = lazy(() =>
+  import('./components/RecipePreviewDrawer').then((m) => ({ default: m.RecipePreviewDrawer })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
 import { useToast } from './components/ToastProvider';
 import {
   ChecklistPage,
@@ -357,6 +372,10 @@ export function App() {
           r.protein_grams >= 15 ||
           r.dietary_tags.some((t) => t.toLowerCase().includes('high protein')),
       );
+    } else if (cookFilter === 'basic') {
+      list = list.filter(
+        (r) => r.steps.length === 0 || r.prep_minutes + r.cook_minutes <= 5,
+      );
     }
 
     if (cookCuisine && cookCuisine.toLowerCase() !== 'all') {
@@ -497,7 +516,10 @@ export function App() {
     }
   }, []);
 
+  const lastBootstrapAtRef = useRef<number>(0);
+
   const loadAllWorkspaceData = useCallback(async () => {
+    lastBootstrapAtRef.current = Date.now();
     const cached = loadCachedBootstrap();
     const hasCache = Boolean(cached);
 
@@ -915,6 +937,13 @@ export function App() {
       const res = await api.updatePrepTask(id, isDone);
       setPrepTasks((prev) => prev.map((t) => (t.id === id ? res.task : t)));
     } catch (err) {
+      if ((err instanceof ApiError && err.status === 0) || !navigator.onLine) {
+        setOfflineQueue(
+          enqueueOfflineMutation({ kind: 'togglePrep', itemId: id, isDone }),
+        );
+        showToast('Saved offline — will sync when online.', 'info');
+        return;
+      }
       await refreshPrepTasks();
       throw err;
     }
@@ -936,13 +965,28 @@ export function App() {
   }
 
   async function handleUpdateTask(id: number, patch: UpdateHouseholdTaskInput) {
-    const res = await api.updateTask(id, patch);
-    setHouseholdTasks((prev) => {
-      const mapped = prev.map((t) => (t.id === id ? res.task : t));
-      return res.nextTask ? [res.nextTask, ...mapped] : mapped;
-    });
-    if (res.nextTask) {
-      showToast(`Scheduled next occurrence for ${res.nextTask.due_date}.`, 'info');
+    setHouseholdTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    );
+    try {
+      const res = await api.updateTask(id, patch);
+      setHouseholdTasks((prev) => {
+        const mapped = prev.map((t) => (t.id === id ? res.task : t));
+        return res.nextTask ? [res.nextTask, ...mapped] : mapped;
+      });
+      if (res.nextTask) {
+        showToast(`Scheduled next occurrence for ${res.nextTask.due_date}.`, 'info');
+      }
+    } catch (err) {
+      if ((err instanceof ApiError && err.status === 0) || !navigator.onLine) {
+        setOfflineQueue(
+          enqueueOfflineMutation({ kind: 'updateTask', itemId: id, patch }),
+        );
+        showToast('Saved offline — will sync when online.', 'info');
+        return;
+      }
+      await refreshTasks();
+      throw err;
     }
   }
 
@@ -1170,6 +1214,10 @@ export function App() {
           await api.updateChecklistItem(item.itemId, item.patch);
         } else if (item.kind === 'addChecklist') {
           await api.addChecklistItem(item.input);
+        } else if (item.kind === 'updateTask') {
+          await api.updateTask(item.itemId, item.patch);
+        } else if (item.kind === 'togglePrep') {
+          await api.updatePrepTask(item.itemId, item.isDone);
         }
       } catch (err) {
         if (err instanceof ApiError && err.status === 0) {
@@ -1180,7 +1228,13 @@ export function App() {
     saveOfflineQueue(remaining);
     setOfflineQueue(remaining);
     if (remaining.length < queue.length) {
-      await Promise.all([refreshPantry(), refreshChecklist(), refreshSuggestions()]);
+      await Promise.all([
+        refreshPantry(),
+        refreshChecklist(),
+        refreshSuggestions(),
+        refreshTasks(),
+        refreshPrepTasks(),
+      ]);
     }
   }, [refreshPantry, refreshChecklist, refreshSuggestions]);
 
@@ -1188,8 +1242,30 @@ export function App() {
     function onOnline() {
       void flushOfflineQueue();
     }
+    function onFocusOrVisible() {
+      if (document.visibilityState !== 'visible') return;
+      if (!navigator.onLine) return;
+      if (Date.now() - lastBootstrapAtRef.current < 30_000) return;
+      lastBootstrapAtRef.current = Date.now();
+      api
+        .getBootstrap()
+        .then((boot) => {
+          applyBootstrapPayload(boot);
+          saveCachedBootstrap(boot);
+          setApiConnected(true);
+        })
+        .catch(() => {
+          // silent background sync
+        });
+    }
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [flushOfflineQueue]);
   function handleJumpToUseSoon() {
     setActiveTab('pantry');
@@ -1256,25 +1332,27 @@ export function App() {
             open={copilotOpen}
             onOpen={() => setCopilotOpen(true)}
           />
-          <ChatCopilotPanel
-            open={copilotOpen}
-            messages={chatMessages}
-            mode={chatMode}
-            loading={chatLoading}
-            sending={chatSending}
-            error={chatError}
-            allRecipes={allRecipes}
-            onClose={() => setCopilotOpen(false)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onSendMessage={handleSendChatMessage}
-            onClearHistory={handleClearChatHistory}
-            onOpenRecipe={(recipe) => {
-              void handleSelectRecipe(recipe);
-            }}
-            onStartCookMode={(recipe) => {
-              void handleStartCookMode(recipe);
-            }}
-          />
+          <Suspense fallback={null}>
+            <ChatCopilotPanel
+              open={copilotOpen}
+              messages={chatMessages}
+              mode={chatMode}
+              loading={chatLoading}
+              sending={chatSending}
+              error={chatError}
+              allRecipes={allRecipes}
+              onClose={() => setCopilotOpen(false)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onSendMessage={handleSendChatMessage}
+              onClearHistory={handleClearChatHistory}
+              onOpenRecipe={(recipe) => {
+                void handleSelectRecipe(recipe);
+              }}
+              onStartCookMode={(recipe) => {
+                void handleStartCookMode(recipe);
+              }}
+            />
+          </Suspense>
         </>
       }
     >
@@ -1493,94 +1571,96 @@ export function App() {
         />
       )}
 
-      {(activeTab === 'home' ||
-        activeTab === 'pantry' ||
-        activeTab === 'shop-list' ||
-        activeTab === 'tasks') && (
-        <RecipePreviewDrawer
-          recipe={selectedRecipe}
-          loading={selectedRecipeLoading}
-          onClose={() => setSelectedRecipe(null)}
-          onMarkIngredientStocked={handleMarkIngredientStocked}
-          onAddToShopList={handleAddIngredientToShopList}
-          onStartCookMode={handleStartCookMode}
-          onEditRecipe={handleOpenEditRecipe}
-          onDuplicateRecipe={handleDuplicateRecipe}
-          onDeleteRecipe={handleDeleteRecipe}
+      <Suspense fallback={null}>
+        {(activeTab === 'home' ||
+          activeTab === 'pantry' ||
+          activeTab === 'shop-list' ||
+          activeTab === 'tasks') && (
+          <RecipePreviewDrawer
+            recipe={selectedRecipe}
+            loading={selectedRecipeLoading}
+            onClose={() => setSelectedRecipe(null)}
+            onMarkIngredientStocked={handleMarkIngredientStocked}
+            onAddToShopList={handleAddIngredientToShopList}
+            onStartCookMode={handleStartCookMode}
+            onEditRecipe={handleOpenEditRecipe}
+            onDuplicateRecipe={handleDuplicateRecipe}
+            onDeleteRecipe={handleDeleteRecipe}
+          />
+        )}
+
+        {wizardOpen && (
+          <OnboardingWizard
+            initialProfile={profile}
+            onComplete={handleCompleteWizard}
+            onSkip={() => setWizardOpen(false)}
+          />
+        )}
+
+        <CookModeModal
+          recipe={cookModeRecipe}
+          pantryItems={pantryItems}
+          onClose={() => setCookModeRecipe(null)}
+          onFinishCook={handleFinishCook}
         />
-      )}
 
-      {wizardOpen && (
-        <OnboardingWizard
-          initialProfile={profile}
-          onComplete={handleCompleteWizard}
-          onSkip={() => setWizardOpen(false)}
+        <SettingsModal
+          open={settingsOpen}
+          status={settingsStatus}
+          reminderSettings={reminderSettings}
+          onClose={() => setSettingsOpen(false)}
+          onSaveApiKey={handleSaveApiKey}
+          onSaveReminderSettings={handleSaveReminderSettings}
         />
-      )}
 
-      <CookModeModal
-        recipe={cookModeRecipe}
-        pantryItems={pantryItems}
-        onClose={() => setCookModeRecipe(null)}
-        onFinishCook={handleFinishCook}
-      />
+        <AddRecipeModal
+          open={addRecipeOpen}
+          editingRecipe={editingRecipe}
+          pantryItems={pantryItems}
+          allRecipes={allRecipes}
+          shopLabels={shopLabels}
+          onClose={() => {
+            setAddRecipeOpen(false);
+            setEditingRecipe(null);
+          }}
+          onSave={(recipe) => {
+            void handleSelectRecipe(recipe);
+          }}
+          onCreateRecipe={handleCreateRecipe}
+          onUpdateRecipe={handleUpdateRecipe}
+        />
 
-      <SettingsModal
-        open={settingsOpen}
-        status={settingsStatus}
-        reminderSettings={reminderSettings}
-        onClose={() => setSettingsOpen(false)}
-        onSaveApiKey={handleSaveApiKey}
-        onSaveReminderSettings={handleSaveReminderSettings}
-      />
+        <BulkUploadModal
+          open={bulkUploadTab !== null}
+          initialTab={bulkUploadTab ?? 'ingredients'}
+          existingPantry={pantryItems}
+          existingRecipes={allRecipes}
+          onClose={() => setBulkUploadTab(null)}
+          onSuccess={async (tab) => {
+            if (tab === 'ingredients') {
+              await syncAfterPantryChange();
+            } else {
+              await Promise.all([
+                refreshSuggestions(),
+                refreshAllRecipes(),
+                refreshMealPlan(),
+              ]);
+            }
+          }}
+        />
 
-      <AddRecipeModal
-        open={addRecipeOpen}
-        editingRecipe={editingRecipe}
-        pantryItems={pantryItems}
-        allRecipes={allRecipes}
-        shopLabels={shopLabels}
-        onClose={() => {
-          setAddRecipeOpen(false);
-          setEditingRecipe(null);
-        }}
-        onSave={(recipe) => {
-          void handleSelectRecipe(recipe);
-        }}
-        onCreateRecipe={handleCreateRecipe}
-        onUpdateRecipe={handleUpdateRecipe}
-      />
-
-      <BulkUploadModal
-        open={bulkUploadTab !== null}
-        initialTab={bulkUploadTab ?? 'ingredients'}
-        existingPantry={pantryItems}
-        existingRecipes={allRecipes}
-        onClose={() => setBulkUploadTab(null)}
-        onSuccess={async (tab) => {
-          if (tab === 'ingredients') {
-            await syncAfterPantryChange();
-          } else {
-            await Promise.all([
-              refreshSuggestions(),
-              refreshAllRecipes(),
-              refreshMealPlan(),
-            ]);
-          }
-        }}
-      />
-
-      <HouseholdModal
-        open={householdModalOpen}
-        onClose={() => setHouseholdModalOpen(false)}
-        households={households}
-        activeHouseholdId={activeHousehold?.id ?? activeHouseholdId}
-        onSwitchHousehold={handleSwitchHousehold}
-        onCreateHousehold={handleCreateHousehold}
-        onJoinHousehold={handleJoinHousehold}
-        onRotateInvite={handleRotateInvite}
-        onDeleteHousehold={handleDeleteHousehold}
-      />
+        <HouseholdModal
+          open={householdModalOpen}
+          onClose={() => setHouseholdModalOpen(false)}
+          households={households}
+          activeHouseholdId={activeHousehold?.id ?? activeHouseholdId}
+          onSwitchHousehold={handleSwitchHousehold}
+          onCreateHousehold={handleCreateHousehold}
+          onJoinHousehold={handleJoinHousehold}
+          onRotateInvite={handleRotateInvite}
+          onDeleteHousehold={handleDeleteHousehold}
+        />
+      </Suspense>
     </LayoutShell>
   );
 }

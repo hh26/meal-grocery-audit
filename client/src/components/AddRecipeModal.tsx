@@ -23,6 +23,7 @@ import {
   type ComboboxOption,
 } from './SearchableCombobox';
 import { SelectField } from './SelectField';
+import { parseRecipeText } from '../utils/recipeTextParser';
 
 const CUISINES = [
   'North Indian',
@@ -142,6 +143,9 @@ export function AddRecipeModal({
   const [prepTasks, setPrepTasks] = useState<PrepTaskRow[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<'basics' | 'ingredients' | 'steps' | 'prep'>('basics');
 
   useEffect(() => {
@@ -471,22 +475,94 @@ export function AddRecipeModal({
         </div>
 
         {/* Section tabs */}
-        <div className="flex flex-wrap border-b border-[#E4DDD0] bg-[#FFFFFF]">
-          {SECTIONS.map((s) => (
+        <div className="flex flex-wrap items-center justify-between border-b border-[#E4DDD0] bg-[#FFFFFF] pr-3">
+          <div className="flex flex-wrap">
+            {SECTIONS.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setActiveSection(s.key)}
+                className={`px-4 py-3 text-[13px] font-medium border-b-2 shrink-0 transition-colors ${
+                  activeSection === s.key
+                    ? 'border-[#4D7C0F] text-[#4D7C0F]'
+                    : 'border-transparent text-[#575148] hover:text-[#1C1A17]'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          {!editingRecipe && (
             <button
-              key={s.key}
               type="button"
-              onClick={() => setActiveSection(s.key)}
-              className={`px-4 py-3 text-[13px] font-medium border-b-2 shrink-0 transition-colors ${
-                activeSection === s.key
-                  ? 'border-[#4D7C0F] text-[#4D7C0F]'
-                  : 'border-transparent text-[#575148] hover:text-[#1C1A17]'
+              onClick={() => {
+                setPasteOpen((prev) => !prev);
+                setPasteFeedback(null);
+              }}
+              className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium transition-colors ${
+                pasteOpen
+                  ? 'bg-[#ECFCCB] text-[#365314] border-[#4D7C0F]'
+                  : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0] hover:text-[#1C1A17]'
               }`}
             >
-              {s.label}
+              Paste Recipe
             </button>
-          ))}
+          )}
         </div>
+
+        {pasteOpen && (
+          <div className="px-6 py-3 bg-[#FAF7F2] border-b border-[#E4DDD0] space-y-2">
+            <textarea
+              rows={4}
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              placeholder={"Paste WhatsApp or blog recipe text...\nExample:\nPaneer Bhurji\nIngredients:\n- 200g paneer\n- 2 onion\nSteps:\n1. Sauté onions and spices.\n2. Crumble paneer and cook 4 mins."}
+              className="w-full p-2.5 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] text-[12.5px] text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] text-[#4D7C0F]">
+                {pasteFeedback ?? 'Works offline — auto-fills title, ingredients & steps.'}
+              </span>
+              <button
+                type="button"
+                disabled={!pasteText.trim()}
+                onClick={() => {
+                  const parsed = parseRecipeText(pasteText);
+                  if (parsed.title) setTitle(parsed.title);
+                  if (parsed.ingredients.length > 0) {
+                    setIngredients(
+                      parsed.ingredients.map((ing) => ({
+                        name: ing.name,
+                        amount: String(ing.amount),
+                        unit: ing.unit,
+                        shopBucket: ing.shopBucket,
+                        optional: false,
+                      })),
+                    );
+                  }
+                  if (parsed.steps.length > 0) {
+                    setSteps(
+                      parsed.steps.map((instruction) => ({
+                        instruction,
+                        timerLabel: '',
+                        timerSeconds: '',
+                      })),
+                    );
+                    setBasicDishOnly(false);
+                  } else {
+                    setBasicDishOnly(true);
+                  }
+                  setPasteFeedback(
+                    `Filled ${parsed.ingredients.length} ingredient(s) and ${parsed.steps.length} step(s).`,
+                  );
+                }}
+                className="h-8 px-3 rounded-lg bg-[#4D7C0F] text-[#FAF7F2] text-[12px] font-medium disabled:opacity-40 shrink-0"
+              >
+                Auto-Fill
+              </button>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           <div className="px-6 py-5 max-h-[60dvh] overflow-y-auto space-y-4 pb-36">

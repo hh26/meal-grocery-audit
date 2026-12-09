@@ -2,6 +2,7 @@ import type {
   AddChecklistItemInput,
   PatchPantryInput,
   UpdateChecklistItemInput,
+  UpdateHouseholdTaskInput,
 } from '../types/api';
 
 export type OfflineMutationInput =
@@ -18,6 +19,16 @@ export type OfflineMutationInput =
   | {
       kind: 'addChecklist';
       input: AddChecklistItemInput;
+    }
+  | {
+      kind: 'updateTask';
+      itemId: number;
+      patch: UpdateHouseholdTaskInput;
+    }
+  | {
+      kind: 'togglePrep';
+      itemId: number;
+      isDone: boolean;
     };
 
 export type OfflineMutation = OfflineMutationInput & {

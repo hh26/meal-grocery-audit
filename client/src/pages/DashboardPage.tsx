@@ -185,8 +185,30 @@ export function DashboardPage({
   const pendingPrepTasks = useMemo(() => {
     const base = prepTasks.filter((t) => !t.is_done);
     if (!query) return base;
-    return base.filter((t) => t.title.toLowerCase().includes(query));
+    return base.filter(
+      (t) =>
+        t.title.toLowerCase().includes(query) ||
+        t.linked_recipes.some((r) => r.toLowerCase().includes(query)),
+    );
   }, [prepTasks, query]);
+
+  const tomorrowPlannedDishes = useMemo(() => {
+    const tomorrowKey = JS_DAY_TO_PLAN_DAY[(new Date().getDay() + 1) % 7];
+    const titles: string[] = [];
+    for (const s of mealPlanSlots) {
+      if (s.day_of_week !== tomorrowKey) continue;
+      if (s.dishes && s.dishes.length > 0) {
+        for (const d of s.dishes) {
+          const title = d.recipe?.title ?? d.custom_title;
+          if (title && !title.startsWith('Leftovers')) titles.push(title);
+        }
+      } else {
+        const title = s.recipe?.title ?? s.custom_title;
+        if (title && !title.startsWith('Leftovers')) titles.push(title);
+      }
+    }
+    return titles;
+  }, [mealPlanSlots]);
 
   const totalDueOrPrepCount = dueHouseholdTasks.length + pendingPrepTasks.length;
 
@@ -565,13 +587,22 @@ export function DashboardPage({
                   Tasks &amp; Prep Due
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('tasks')}
-                className="text-[12.5px] font-medium text-[#4D7C0F] hover:text-[#365314]"
-              >
-                Open Tasks
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('tasks')}
+                  className="text-[12.5px] font-medium text-[#575148] hover:text-[#1C1A17]"
+                >
+                  Open Prep
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('tasks')}
+                  className="text-[12.5px] font-medium text-[#4D7C0F] hover:text-[#365314]"
+                >
+                  Open Tasks
+                </button>
+              </div>
             </div>
 
             {totalDueOrPrepCount === 0 ? (
@@ -632,16 +663,42 @@ export function DashboardPage({
                             task.is_done && <Check className="w-3 h-3 text-[#4D7C0F]" />
                           )}
                         </span>
-                        <span className="text-[13px] text-[#1C1A17] truncate">
-                          {task.title}
+                        <span className="min-w-0">
+                          <span className="block text-[13px] text-[#1C1A17] truncate">
+                            {task.title}
+                          </span>
+                          {(task.lead_time || task.linked_recipes.length > 0) && (
+                            <span className="block text-[11px] text-[#6B6358] truncate">
+                              {[
+                                task.lead_time,
+                                task.linked_recipes.slice(0, 2).join(', '),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                          )}
                         </span>
                       </span>
-                      <span className="text-[11px] text-[#4D7C0F] shrink-0">
-                        Prep
+                      <span className="text-[11px] font-medium text-[#4D7C0F] shrink-0">
+                        {task.category}
                       </span>
                     </button>
                   );
                 })}
+                {pendingPrepTasks.length === 0 && tomorrowPlannedDishes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('tasks')}
+                    className="w-full rounded-lg bg-[#ECFCCB]/60 border border-[#C4E88B] hover:bg-[#ECFCCB] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors"
+                  >
+                    <span className="text-[12px] text-[#365314] truncate">
+                      Tomorrow: {tomorrowPlannedDishes.slice(0, 2).join(', ')}
+                    </span>
+                    <span className="text-[11.5px] font-medium text-[#4D7C0F] shrink-0">
+                      Plan Prep →
+                    </span>
+                  </button>
+                )}
               </div>
             )}
           </section>

@@ -154,6 +154,7 @@ export function MealPlanPage({
   } | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerRoleFilter, setPickerRoleFilter] = useState<'all' | 'main' | 'side'>('all');
+  const [pickerBasicOnly, setPickerBasicOnly] = useState(false);
   const [customNote, setCustomNote] = useState('');
   const todayDay = getTodayDayOfWeek();
   const [viewMode, setViewMode] = useState<'day' | 'week'>('day');
@@ -181,6 +182,9 @@ export function MealPlanPage({
         if (pickerRoleFilter !== 'all' && (recipe.dish_role ?? 'main') !== pickerRoleFilter) {
           return false;
         }
+        if (pickerBasicOnly && recipe.steps.length > 0 && recipe.prep_minutes + recipe.cook_minutes > 5) {
+          return false;
+        }
         if (!q) return true;
         return (
           recipe.title.toLowerCase().includes(q) ||
@@ -193,7 +197,29 @@ export function MealPlanPage({
         if (aMatchesMeal !== bMatchesMeal) return bMatchesMeal - aMatchesMeal;
         return b.matchPercent - a.matchPercent;
       });
-  }, [allRecipes, swapTarget, pickerSearch, pickerRoleFilter]);
+  }, [allRecipes, swapTarget, pickerSearch, pickerRoleFilter, pickerBasicOnly]);
+
+  const recentCarryoverTitle = useMemo(() => {
+    if (!swapTarget) return null;
+    const dayIdx = DAYS_ORDER.indexOf(swapTarget.day);
+    const candidates: Array<{ day: DayOfWeek; meal: MealType }> = [];
+    if (swapTarget.mealType === 'lunch' && dayIdx > 0) {
+      candidates.push({ day: DAYS_ORDER[dayIdx - 1], meal: 'dinner' });
+    } else if (swapTarget.mealType === 'dinner') {
+      candidates.push({ day: swapTarget.day, meal: 'lunch' });
+      if (dayIdx > 0) candidates.push({ day: DAYS_ORDER[dayIdx - 1], meal: 'dinner' });
+    } else if (dayIdx > 0) {
+      candidates.push({ day: DAYS_ORDER[dayIdx - 1], meal: 'dinner' });
+    }
+    for (const c of candidates) {
+      const s = slotMap.get(`${c.day}:${c.meal}`);
+      const firstDishTitle = s?.dishes?.[0]?.recipe?.title ?? s?.recipe?.title;
+      if (firstDishTitle && !firstDishTitle.startsWith('Leftovers')) {
+        return firstDishTitle;
+      }
+    }
+    return null;
+  }, [swapTarget, slotMap]);
 
   const plannedDishCount = useMemo(
     () =>
@@ -902,13 +928,18 @@ export function MealPlanPage({
                                   </button>
                                 ) : (
                                   <span
-                                    className={`font-medium text-[14px] leading-snug ${
+                                    className={`font-medium text-[14px] leading-snug inline-flex items-center gap-1.5 flex-wrap ${
                                       dish.is_cooked
                                         ? 'line-through text-[#6B6358]'
                                         : 'text-[#1C1A17]'
                                     }`}
                                   >
-                                    {dTitle}
+                                    <span>{dTitle}</span>
+                                    {(dTitle === 'Leftovers' || dTitle.startsWith('Leftovers:')) && (
+                                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#ECFCCB] text-[#365314] border border-[#C4E88B]">
+                                        Carryover
+                                      </span>
+                                    )}
                                   </span>
                                 )}
                               </div>
@@ -1060,30 +1091,55 @@ export function MealPlanPage({
                 />
               </div>
 
-              <div className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 text-[12px]">
-                {(
-                  [
-                    { key: 'all', label: 'All Dishes' },
-                    { key: 'main', label: 'Main Dishes' },
-                    { key: 'side', label: 'Sides & Chutneys' },
-                  ] as const
-                ).map((role) => (
-                  <button
-                    key={role.key}
-                    type="button"
-                    onClick={() => setPickerRoleFilter(role.key)}
-                    className={`h-8 px-2.5 rounded-md font-medium transition-colors ${
-                      pickerRoleFilter === role.key
-                        ? 'bg-[#1C1A17] text-[#FAF7F2]'
-                        : 'text-[#575148] hover:text-[#1C1A17]'
-                    }`}
-                  >
-                    {role.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 text-[12px]">
+                  {(
+                    [
+                      { key: 'all', label: 'All Dishes' },
+                      { key: 'main', label: 'Main Dishes' },
+                      { key: 'side', label: 'Sides & Chutneys' },
+                    ] as const
+                  ).map((role) => (
+                    <button
+                      key={role.key}
+                      type="button"
+                      onClick={() => setPickerRoleFilter(role.key)}
+                      className={`h-8 px-2.5 rounded-md font-medium transition-colors ${
+                        pickerRoleFilter === role.key
+                          ? 'bg-[#1C1A17] text-[#FAF7F2]'
+                          : 'text-[#575148] hover:text-[#1C1A17]'
+                      }`}
+                    >
+                      {role.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerBasicOnly((prev) => !prev)}
+                  aria-pressed={pickerBasicOnly}
+                  className={`h-9 px-3 rounded-lg border text-[12px] font-medium transition-colors ${
+                    pickerBasicOnly
+                      ? 'bg-[#ECFCCB] text-[#365314] border-[#4D7C0F]'
+                      : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0] hover:text-[#1C1A17]'
+                  }`}
+                >
+                  Basic / ≤5m
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {recentCarryoverTitle && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAssignRecipe(null, `Leftovers: ${recentCarryoverTitle}`, true)
+                    }
+                    className="h-9 px-3 rounded-lg border border-[#4D7C0F] bg-[#ECFCCB] hover:bg-[#D9F99D] text-[12px] font-medium text-[#365314] transition-colors shrink-0"
+                  >
+                    Leftovers: {recentCarryoverTitle}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleAssignRecipe(null, 'Leftovers', true)}

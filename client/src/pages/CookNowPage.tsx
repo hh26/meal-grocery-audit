@@ -27,7 +27,8 @@ export type CookFilterKey =
   | 'ready'
   | 'almost'
   | 'under20'
-  | 'highProtein';
+  | 'highProtein'
+  | 'basic';
 
 export const CUISINE_OPTIONS = [
   'All',
@@ -72,6 +73,7 @@ const FILTER_PILLS: { key: CookFilterKey; label: string }[] = [
   { key: 'almost', label: 'Missing 1–2' },
   { key: 'under20', label: 'Under 20m' },
   { key: 'highProtein', label: 'High Protein' },
+  { key: 'basic', label: 'Basic / ≤5m' },
 ];
 
 function getMatchBadgeText(recipe: RecipeSuggestion, pantryEmpty = false): string {
@@ -123,6 +125,7 @@ export function CookNowPage({
   const [prioritizeUseSoon, setPrioritizeUseSoon] = useState(false);
   const [combineUnder20, setCombineUnder20] = useState(false);
   const [combineHighProtein, setCombineHighProtein] = useState(false);
+  const [combineBasic, setCombineBasic] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [dishRoleFilter, setDishRoleFilter] = useState<'all' | 'main' | 'side'>('all');
   const [favBusyId, setFavBusyId] = useState<number | null>(null);
@@ -164,6 +167,11 @@ export function CookNowPage({
           r.dietary_tags.some((t) => t.toLowerCase().includes('high protein')),
       );
     }
+    if (activeFilter === 'basic' || combineBasic) {
+      list = list.filter(
+        (r) => r.steps.length === 0 || r.prep_minutes + r.cook_minutes <= 5,
+      );
+    }
     if (favoritesOnly) {
       list = list.filter((r) => Boolean(r.is_favorite));
     }
@@ -181,6 +189,7 @@ export function CookNowPage({
     activeFilter,
     combineUnder20,
     combineHighProtein,
+    combineBasic,
     favoritesOnly,
     dishRoleFilter,
     prioritizeUseSoon,
@@ -363,6 +372,7 @@ export function CookNowPage({
                   if (pill.key === 'all') {
                     setCombineUnder20(false);
                     setCombineHighProtein(false);
+                    setCombineBasic(false);
                   }
                 }}
                 aria-pressed={active}
@@ -464,6 +474,15 @@ export function CookNowPage({
                       className="accent-[#4D7C0F] w-3.5 h-3.5"
                     />
                     <span>High Protein (15g+)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-[#1C1A17]">
+                    <input
+                      type="checkbox"
+                      checked={combineBasic || activeFilter === 'basic'}
+                      onChange={(e) => setCombineBasic(e.target.checked)}
+                      className="accent-[#4D7C0F] w-3.5 h-3.5"
+                    />
+                    <span>Basic / ≤5 mins</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer text-[#1C1A17]">
                     <input
