@@ -127,8 +127,9 @@ export function MealPlanPage({
   onRetry,
 }: MealPlanPageProps) {
   const [regenerating, setRegenerating] = useState(false);
-  const [quickDaysOpen, setQuickDaysOpen] = useState(false);
-  const [savingQuickDays, setSavingQuickDays] = useState(false);
+  const [regenQuickDays, setRegenQuickDays] = useState<DayOfWeek[]>(
+    () => profile.quick_cook_days ?? [],
+  );
   const [copySourceDay, setCopySourceDay] = useState<DayOfWeek | null>(null);
   const [copyingDay, setCopyingDay] = useState(false);
   const [regenMenuOpen, setRegenMenuOpen] = useState(false);
@@ -286,6 +287,10 @@ export function MealPlanPage({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  useEffect(() => {
+    setRegenQuickDays(profile.quick_cook_days ?? []);
+  }, [profile.quick_cook_days]);
+
   async function handleRegenerate(options?: {
     respectLocked?: boolean;
     days?: DayOfWeek[];
@@ -294,6 +299,9 @@ export function MealPlanPage({
     setRegenerating(true);
     setRegenMenuOpen(false);
     try {
+      if (onUpdateProfile) {
+        await onUpdateProfile({ quick_cook_days: regenQuickDays });
+      }
       await onRegenerateWeek(options);
     } finally {
       setRegenerating(false);
@@ -565,6 +573,51 @@ export function MealPlanPage({
                   </div>
                 </div>
 
+                {/* Quick-cook days */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-medium text-[#575148] inline-flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-[#4D7C0F]" strokeWidth={2} />
+                      <span>Quick-Cook Days (≤20m / Basic)</span>
+                    </span>
+                    {regenQuickDays.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRegenQuickDays([])}
+                        className="text-[11px] text-[#4D7C0F] hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1">
+                    {DAYS_ORDER.map((day) => {
+                      const active = regenQuickDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() =>
+                            setRegenQuickDays((prev) =>
+                              prev.includes(day)
+                                ? prev.filter((d) => d !== day)
+                                : [...prev, day],
+                            )
+                          }
+                          aria-pressed={active}
+                          className={`h-8 rounded-md text-[11px] font-medium border transition-colors ${
+                            active
+                              ? 'bg-[#ECFCCB] text-[#365314] border-[#4D7C0F]'
+                              : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0] hover:border-[#4D7C0F]'
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Respect locked */}
                 <label className="flex items-center gap-2 text-[12px] text-[#575148] cursor-pointer select-none">
                   <input
@@ -724,104 +777,37 @@ export function MealPlanPage({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {onUpdateProfile && (
-            <button
-              type="button"
-              onClick={() => setQuickDaysOpen((prev) => !prev)}
-              aria-expanded={quickDaysOpen}
-              className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-                quickDaysOpen || (profile.quick_cook_days?.length ?? 0) > 0
-                  ? 'bg-[#ECFCCB] text-[#365314] border-[#C4E88B]'
-                  : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:text-[#1C1A17]'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
-              <span>
-                Quick Days
-                {(profile.quick_cook_days?.length ?? 0) > 0
-                  ? ` (${profile.quick_cook_days?.length})`
-                  : ''}
-              </span>
-            </button>
-          )}
-          <div
-            className="inline-flex self-start sm:self-auto rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
-            role="group"
-            aria-label="Plan view mode"
+        <div
+          className="inline-flex self-start sm:self-auto rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
+          role="group"
+          aria-label="Plan view mode"
+        >
+          <button
+            type="button"
+            onClick={() => setViewMode('day')}
+            aria-pressed={viewMode === 'day'}
+            className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
+              viewMode === 'day'
+                ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                : 'text-[#575148] hover:text-[#1C1A17]'
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => setViewMode('day')}
-              aria-pressed={viewMode === 'day'}
-              className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
-                viewMode === 'day'
-                  ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                  : 'text-[#575148] hover:text-[#1C1A17]'
-              }`}
-            >
-              Day View
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('week')}
-              aria-pressed={viewMode === 'week'}
-              className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
-                viewMode === 'week'
-                  ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                  : 'text-[#575148] hover:text-[#1C1A17]'
-              }`}
-            >
-              Whole Week
-            </button>
-          </div>
+            Day View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('week')}
+            aria-pressed={viewMode === 'week'}
+            className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
+              viewMode === 'week'
+                ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                : 'text-[#575148] hover:text-[#1C1A17]'
+            }`}
+          >
+            Whole Week
+          </button>
         </div>
       </div>
-
-      {quickDaysOpen && onUpdateProfile && (
-        <div className="p-3.5 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-[13px] font-semibold text-[#1C1A17]">
-              Busy / Quick-Cook Days (≤20m or Basic dishes)
-            </div>
-            <p className="text-[11.5px] text-[#6B6358]">
-              Auto-plan picks fast or no-step dishes on selected days.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {DAYS_ORDER.map((d) => {
-              const active = (profile.quick_cook_days ?? []).includes(d);
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  disabled={savingQuickDays}
-                  aria-pressed={active}
-                  onClick={async () => {
-                    setSavingQuickDays(true);
-                    try {
-                      const current = profile.quick_cook_days ?? [];
-                      const next = active
-                        ? current.filter((x) => x !== d)
-                        : [...current, d];
-                      await onUpdateProfile({ quick_cook_days: next });
-                    } finally {
-                      setSavingQuickDays(false);
-                    }
-                  }}
-                  className={`h-8 px-2.5 rounded-lg text-[12px] font-medium border transition-colors disabled:opacity-50 ${
-                    active
-                      ? 'bg-[#4D7C0F] text-[#FAF7F2] border-[#4D7C0F]'
-                      : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0] hover:text-[#1C1A17]'
-                  }`}
-                >
-                  {d}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {/* Schedule Ledger (Current Day or 7-Day Week) */}
       <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden divide-y divide-[#E4DDD0]">
@@ -874,10 +860,23 @@ export function MealPlanPage({
                   onClick={() =>
                     setCopySourceDay((prev) => (prev === day ? null : day))
                   }
-                  className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#575148] hover:text-[#1C1A17] disabled:opacity-50"
+                  className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium disabled:opacity-50 ${
+                    copySourceDay === day
+                      ? 'text-[#B91C1C] hover:text-[#991B1B]'
+                      : 'text-[#575148] hover:text-[#1C1A17]'
+                  }`}
                 >
-                  <Copy className="w-3 h-3" strokeWidth={1.75} />
-                  <span>Copy Day</span>
+                  {copySourceDay === day ? (
+                    <>
+                      <X className="w-3 h-3" strokeWidth={1.75} />
+                      <span>Cancel</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" strokeWidth={1.75} />
+                      <span>Copy Day</span>
+                    </>
+                  )}
                 </button>
                 {copySourceDay === day && (
                   <div className="mt-1 p-2 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] shadow-md z-20 flex flex-wrap gap-1 w-44">

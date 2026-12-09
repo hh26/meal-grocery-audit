@@ -102,6 +102,9 @@ export function OnboardingWizard({
       ? initialProfile.cooking_days
       : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
   );
+  const [quickCookDays, setQuickCookDays] = useState<DayOfWeek[]>(
+    initialProfile.quick_cook_days ?? [],
+  );
   const [priorities, setPriorities] = useState<string[]>(
     initialProfile.priorities.length > 0
       ? initialProfile.priorities
@@ -197,6 +200,7 @@ export function OnboardingWizard({
       await onComplete({
         servings,
         cooking_days: cookingDays,
+        quick_cook_days: quickCookDays,
         priorities,
         appliances,
         dietary,
@@ -338,6 +342,39 @@ export function OnboardingWizard({
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="pt-3 border-t border-[#E4DDD0] space-y-2.5">
+                <div>
+                  <div className="text-[14px] font-medium text-[#1C1A17]">
+                    Busy / Quick-Cook Days (≤20m or Basic dishes)
+                  </div>
+                  <div className="text-[13px] text-[#575148]">
+                    Auto-planner picks fast or no-step dishes on these days.
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Quick-cook days">
+                  {DAYS_OF_WEEK.map((day) => {
+                    const active = quickCookDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() =>
+                          setQuickCookDays((prev) => toggleArrayItem(prev, day))
+                        }
+                        aria-pressed={active}
+                        className={`h-9 min-w-[56px] px-3 rounded-lg text-[13px] font-medium border transition-colors ${
+                          active
+                            ? 'bg-[#ECFCCB] text-[#365314] border-[#4D7C0F]'
+                            : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0] hover:border-[#D0C6B4]'
+                        }`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="pt-3 border-t border-[#E4DDD0] flex flex-wrap items-center justify-between gap-3">
