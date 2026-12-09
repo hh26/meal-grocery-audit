@@ -1,5 +1,6 @@
 import type { DbClient } from '../db/dbClient.js';
 import { ensureRecipesSeededIfUnset } from '../db/seed.js';
+import { SEED_RECIPES } from '../db/seedData.js';
 import {
   mapPantryRow,
   mapProfileRow,
@@ -269,7 +270,7 @@ export async function scoreRecipes(
     'SELECT * FROM recipes WHERE household_id = ? ORDER BY id ASC',
     [householdId],
   );
-  if (recipeRows.length === 0) {
+  if (recipeRows.length < SEED_RECIPES.length) {
     const healed = await ensureRecipesSeededIfUnset(db, householdId);
     if (healed) {
       recipeRows = await db.queryAll<RecipeRow>(

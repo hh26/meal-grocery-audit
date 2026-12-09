@@ -367,6 +367,12 @@ export async function generateMealPlan(
   const slotMap = new Map<string, MealPlanSlotRow>(
     existingRows.map((r) => [`${r.day_of_week}:${r.meal_type}`, r])
   );
+  const previousSlotRecipeMap = new Map<string, number>();
+  for (const r of existingRows) {
+    if (r.recipe_id !== null) {
+      previousSlotRecipeMap.set(`${r.day_of_week}:${r.meal_type}`, r.recipe_id);
+    }
+  }
 
   const profileSuggestions = (
     await scoreRecipes(db, { respectProfile: true }, householdId)
@@ -474,23 +480,28 @@ export async function generateMealPlan(
           }
         }
 
-        let best = candidates[0];
-        let bestScore = -Infinity;
-
-        for (const candidate of candidates) {
+        const prevSlotRecipeId = previousSlotRecipeMap.get(`${day}:${mealType}`);
+        const scoredCandidates = candidates.map((candidate) => {
           const count = usageCounts.get(candidate.id) ?? 0;
-          const score = scorePlannerCandidate(
+          let score = scorePlannerCandidate(
             candidate,
             profile,
             count,
             prevDayRecipeIds,
             currentDayRecipeIds
           );
-          if (score > bestScore) {
-            bestScore = score;
-            best = candidate;
+          if (prevSlotRecipeId === candidate.id) {
+            score -= 25;
           }
-        }
+          return { candidate, score };
+        });
+
+        scoredCandidates.sort((a, b) => b.score - a.score);
+        const topScore = scoredCandidates[0].score;
+        const topBand = scoredCandidates
+          .filter((item) => topScore - item.score <= 15)
+          .slice(0, 4);
+        const best = topBand[Math.floor(Math.random() * topBand.length)].candidate;
 
         usageCounts.set(best.id, (usageCounts.get(best.id) ?? 0) + 1);
         currentDayRecipeIds.add(best.id);

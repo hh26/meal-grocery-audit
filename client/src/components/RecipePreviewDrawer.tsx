@@ -558,10 +558,15 @@ export function RecipePreviewDrawer({
                 Cooking Steps
               </h3>
               <span className="font-mono-data text-[12px] text-[#575148]">
-                {recipe.steps.length} steps
+                {recipe.steps.length === 0 ? 'Ingredients only' : `${recipe.steps.length} steps`}
               </span>
             </div>
 
+            {recipe.steps.length === 0 ? (
+              <div className="py-3.5 px-4 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[13px] text-[#575148]">
+                Basic dish — no step-by-step instructions needed. Use the ingredients list above or tap <strong>Start Cook Mode</strong> to update your pantry after making it.
+              </div>
+            ) : (
             <ol className="space-y-3">
               {recipe.steps.map((step) => {
                 const timerState = timers[step.order];
@@ -622,6 +627,7 @@ export function RecipePreviewDrawer({
                 );
               })}
             </ol>
+            )}
           </section>
 
           {/* Batch Prep Notes */}

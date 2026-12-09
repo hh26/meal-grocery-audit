@@ -98,4 +98,64 @@ describe('OneStopMealPrep — Bootstrap & Offline Chat Quick Commands', () => {
     assert.equal(cookRes.body.mode, 'offline');
     assert.ok(typeof cookRes.body.reply?.content === 'string' && cookRes.body.reply.content.length > 0);
   });
+
+  it('seeds 100+ built-in dishes, supports basic dishes with no steps, and varies offline meal plans', async () => {
+    const bootRes = await request(instance.app)
+      .get('/api/bootstrap')
+      .set('x-test-user-id', 'variety-user-1')
+      .expect(200);
+    assert.ok(bootRes.body.suggestions.length >= 100, `Expected >=100 dishes, got ${bootRes.body.suggestions.length}`);
+
+    // Create basic ingredient-only dish with 0 steps via POST /api/recipes
+    const basicCreate = await request(instance.app)
+      .post('/api/recipes')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({
+        title: 'Quick Banana Milk',
+        cuisine: 'Pan-Indian',
+        meal_types: ['breakfast'],
+        dietary_tags: ['Vegetarian'],
+        ingredients: [{ name: 'milk', amount: 1, unit: 'cup', shopBucket: 'Dairy' }],
+        steps: [],
+      })
+      .expect(201);
+    assert.equal(basicCreate.body.recipe.steps.length, 0);
+
+    // Bulk upload a basic dish with 0 steps
+    const bulkCreate = await request(instance.app)
+      .post('/api/recipes/bulk')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({
+        recipes: [
+          {
+            title: 'Bulk Simple Butter Bread',
+            cuisine: 'Pan-Indian',
+            meal_types: ['snack'],
+            ingredients: [{ name: 'bread', amount: 2, unit: 'slices', shopBucket: 'Quick-Commerce' }],
+            steps: [],
+          },
+        ],
+      })
+      .expect(201);
+    assert.equal(bulkCreate.body.createdCount, 1);
+
+    // Generate meal plan twice offline and verify both are valid and differ across slots
+    const plan1 = await request(instance.app)
+      .post('/api/meal-plan/generate')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({ respectLocked: false })
+      .expect(200);
+    const plan2 = await request(instance.app)
+      .post('/api/meal-plan/generate')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({ respectLocked: false })
+      .expect(200);
+
+    const titles1 = (plan1.body.slots as Array<{ recipe_id: number | null }>).map((s) => s.recipe_id);
+    const titles2 = (plan2.body.slots as Array<{ recipe_id: number | null }>).map((s) => s.recipe_id);
+    assert.equal(titles1.length, 21);
+    assert.equal(titles2.length, 21);
+    const differs = titles1.some((id, idx) => id !== titles2[idx]);
+    assert.ok(differs, 'Expected consecutive offline meal plan generations to vary dishes');
+  });
 });

@@ -125,7 +125,8 @@ const bulkRecipeItemSchema = z.object({
         timerLabel: z.string().trim().max(80).optional().default(''),
       })
     )
-    .min(1, 'At least 1 cooking step is required'),
+    .optional()
+    .default([]),
   prep_tasks: z.array(prepTaskSchema).optional().default([]),
 });
 

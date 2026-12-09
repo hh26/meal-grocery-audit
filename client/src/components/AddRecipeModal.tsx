@@ -136,6 +136,7 @@ export function AddRecipeModal({
   const [proteinGrams, setProteinGrams] = useState('');
   const [calories, setCalories] = useState('');
   const [dishRole, setDishRole] = useState<'main' | 'side'>('main');
+  const [basicDishOnly, setBasicDishOnly] = useState(false);
   const [ingredients, setIngredients] = useState<IngredientRow[]>([{ ...EMPTY_INGREDIENT }]);
   const [steps, setSteps] = useState<StepRow[]>([{ ...EMPTY_STEP }]);
   const [prepTasks, setPrepTasks] = useState<PrepTaskRow[]>([]);
@@ -167,6 +168,7 @@ export function AddRecipeModal({
       setProteinGrams(editingRecipe.protein_grams ? String(editingRecipe.protein_grams) : '');
       setCalories(editingRecipe.calories ? String(editingRecipe.calories) : '');
       setDishRole(editingRecipe.dish_role === 'side' ? 'side' : 'main');
+      setBasicDishOnly(editingRecipe.steps.length === 0);
       setIngredients(
         editingRecipe.ingredients.length > 0
           ? editingRecipe.ingredients.map((ing) => ({
@@ -357,14 +359,16 @@ export function AddRecipeModal({
       }
       seenIng.add(key);
     }
-    const validSteps = steps
-      .filter((s) => s.instruction.trim())
-      .map((s, i) => ({
-        order: i + 1,
-        instruction: s.instruction.trim(),
-        timerSeconds: s.timerSeconds ? Number(s.timerSeconds) : 0,
-        timerLabel: s.timerLabel.trim(),
-      }));
+    const validSteps = basicDishOnly
+      ? []
+      : steps
+          .filter((s) => s.instruction.trim())
+          .map((s, i) => ({
+            order: i + 1,
+            instruction: s.instruction.trim(),
+            timerSeconds: s.timerSeconds ? Number(s.timerSeconds) : 0,
+            timerLabel: s.timerLabel.trim(),
+          }));
     const validPrepTasks = prepTasks
       .filter((pt) => pt.title.trim())
       .map((pt) => ({
@@ -419,6 +423,7 @@ export function AddRecipeModal({
       setIngredients([{ ...EMPTY_INGREDIENT }]);
       setSteps([{ ...EMPTY_STEP }]);
       setPrepTasks([]);
+      setBasicDishOnly(false);
       setActiveSection('basics');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save recipe.');
@@ -430,7 +435,9 @@ export function AddRecipeModal({
   const SECTIONS: { key: typeof activeSection; label: string }[] = [
     { key: 'basics', label: 'Basics' },
     { key: 'ingredients', label: `Ingredients (${ingredients.filter((i) => i.name.trim()).length})` },
-    { key: 'steps', label: `Steps (${steps.filter((s) => s.instruction.trim()).length})` },
+    ...(!basicDishOnly
+      ? [{ key: 'steps' as const, label: `Steps (${steps.filter((s) => s.instruction.trim()).length}) · optional` }]
+      : []),
     { key: 'prep', label: `Prep Tasks (${prepTasks.filter((p) => p.title.trim()).length})` },
   ];
 
@@ -496,11 +503,29 @@ export function AddRecipeModal({
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Methi Thepla, Stuffed Capsicum, Khichdi"
+                    placeholder="e.g. Methi Thepla, Boiled Eggs, Curd Rice"
                     className="w-full h-11 px-3 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[15px] font-medium text-[#1C1A17] placeholder:text-[#6B6358] focus:border-[#4D7C0F] focus:outline-none"
                     autoFocus
                   />
                 </div>
+
+                {/* Basic Dish toggle (ingredients only, no steps) */}
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={basicDishOnly}
+                    onChange={(e) => {
+                      setBasicDishOnly(e.target.checked);
+                    }}
+                    className="mt-0.5 w-4 h-4 accent-[#4D7C0F]"
+                  />
+                  <span className="text-[12.5px] leading-snug text-[#1C1A17]">
+                    <span className="font-semibold">Basic dish (ingredients only)</span>
+                    <span className="block text-[#6B6358]">
+                      Skip cooking steps for simple staples like Boiled Eggs, Curd Rice, or Fruit Bowl.
+                    </span>
+                  </span>
+                </label>
 
                 {/* Cuisine + Times row */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

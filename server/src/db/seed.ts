@@ -73,15 +73,15 @@ async function insertSeedRecipes(db: DbClient, householdId: string): Promise<voi
   );
   await db.run(
     `INSERT INTO app_settings (household_id, key, value)
-     VALUES (?, 'recipes_seeded', '1')
-     ON CONFLICT (household_id, key) DO UPDATE SET value = '1'`,
+     VALUES (?, 'recipes_seeded', '2')
+     ON CONFLICT (household_id, key) DO UPDATE SET value = '2'`,
     [householdId],
   );
 }
 
 /**
- * Heals existing households that were created during an earlier failed seed
- * (0 recipes and no 'recipes_seeded' flag in app_settings).
+ * Seeds or backfills newly added built-in recipes for a household
+ * when 'recipes_seeded' is missing or older than version '2'.
  */
 export async function ensureRecipesSeededIfUnset(
   db: DbClient,
@@ -91,7 +91,7 @@ export async function ensureRecipesSeededIfUnset(
     "SELECT value FROM app_settings WHERE household_id = ? AND key = 'recipes_seeded'",
     [householdId],
   );
-  if (flag?.value === '1') return false;
+  if (flag?.value === '2') return false;
   await insertSeedRecipes(db, householdId);
   return true;
 }

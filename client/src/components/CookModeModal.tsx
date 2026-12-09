@@ -701,15 +701,19 @@ export function CookModeModal({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowFinishStage(false)}
-                  disabled={submittingFinish}
-                  className="min-h-[46px] px-4 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] font-medium text-[#1C1A17] inline-flex items-center gap-2"
-                >
-                  <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
-                  <span>Back to Steps</span>
-                </button>
+                {recipe.steps.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowFinishStage(false)}
+                    disabled={submittingFinish}
+                    className="min-h-[46px] px-4 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] text-[14px] font-medium text-[#1C1A17] inline-flex items-center gap-2"
+                  >
+                    <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Back to Steps</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
 
                 <button
                   type="button"
