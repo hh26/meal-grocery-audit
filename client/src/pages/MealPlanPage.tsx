@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Copy,
   Lock,
   Plus,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
   Trash2,
   Unlock,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   DayOfWeek,
@@ -22,6 +24,7 @@ import type {
   MealType,
   RecipeIngredient,
   RecipeSuggestion,
+  UpdateKitchenProfileInput,
   UpdateMealPlanSlotInput,
 } from '../types/api';
 import { RecipePreviewDrawer } from '../components/RecipePreviewDrawer';
@@ -92,6 +95,7 @@ interface MealPlanPageProps {
     patch: { recipe_id?: number | null; custom_title?: string | null; is_cooked?: boolean },
   ) => Promise<void>;
   onRemoveDish: (dishId: number) => Promise<void>;
+  onUpdateProfile?: (patch: UpdateKitchenProfileInput) => Promise<void>;
   onRetry: () => void;
 }
 
@@ -119,9 +123,14 @@ export function MealPlanPage({
   onAddSlotDish,
   onUpdateDish,
   onRemoveDish,
+  onUpdateProfile,
   onRetry,
 }: MealPlanPageProps) {
   const [regenerating, setRegenerating] = useState(false);
+  const [quickDaysOpen, setQuickDaysOpen] = useState(false);
+  const [savingQuickDays, setSavingQuickDays] = useState(false);
+  const [copySourceDay, setCopySourceDay] = useState<DayOfWeek | null>(null);
+  const [copyingDay, setCopyingDay] = useState(false);
   const [regenMenuOpen, setRegenMenuOpen] = useState(false);
   const [regenDays, setRegenDays] = useState<DayOfWeek[]>(() =>
     profile.cooking_days.length > 0 ? [...profile.cooking_days] : [...DAYS_ORDER],
@@ -715,37 +724,104 @@ export function MealPlanPage({
           })}
         </div>
 
-        <div
-          className="inline-flex self-start sm:self-auto rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
-          role="group"
-          aria-label="Plan view mode"
-        >
-          <button
-            type="button"
-            onClick={() => setViewMode('day')}
-            aria-pressed={viewMode === 'day'}
-            className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
-              viewMode === 'day'
-                ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                : 'text-[#575148] hover:text-[#1C1A17]'
-            }`}
+        <div className="flex flex-wrap items-center gap-2">
+          {onUpdateProfile && (
+            <button
+              type="button"
+              onClick={() => setQuickDaysOpen((prev) => !prev)}
+              aria-expanded={quickDaysOpen}
+              className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                quickDaysOpen || (profile.quick_cook_days?.length ?? 0) > 0
+                  ? 'bg-[#ECFCCB] text-[#365314] border-[#C4E88B]'
+                  : 'bg-[#FFFFFF] text-[#575148] border-[#E4DDD0] hover:text-[#1C1A17]'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+              <span>
+                Quick Days
+                {(profile.quick_cook_days?.length ?? 0) > 0
+                  ? ` (${profile.quick_cook_days?.length})`
+                  : ''}
+              </span>
+            </button>
+          )}
+          <div
+            className="inline-flex self-start sm:self-auto rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] p-0.5 text-[12px]"
+            role="group"
+            aria-label="Plan view mode"
           >
-            Day View
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('week')}
-            aria-pressed={viewMode === 'week'}
-            className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
-              viewMode === 'week'
-                ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                : 'text-[#575148] hover:text-[#1C1A17]'
-            }`}
-          >
-            Whole Week
-          </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('day')}
+              aria-pressed={viewMode === 'day'}
+              className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
+                viewMode === 'day'
+                  ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                  : 'text-[#575148] hover:text-[#1C1A17]'
+              }`}
+            >
+              Day View
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              aria-pressed={viewMode === 'week'}
+              className={`px-3 py-1.5 sm:py-1 rounded-md font-medium transition-colors ${
+                viewMode === 'week'
+                  ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                  : 'text-[#575148] hover:text-[#1C1A17]'
+              }`}
+            >
+              Whole Week
+            </button>
+          </div>
         </div>
       </div>
+
+      {quickDaysOpen && onUpdateProfile && (
+        <div className="p-3.5 rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-[13px] font-semibold text-[#1C1A17]">
+              Busy / Quick-Cook Days (≤20m or Basic dishes)
+            </div>
+            <p className="text-[11.5px] text-[#6B6358]">
+              Auto-plan picks fast or no-step dishes on selected days.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {DAYS_ORDER.map((d) => {
+              const active = (profile.quick_cook_days ?? []).includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  disabled={savingQuickDays}
+                  aria-pressed={active}
+                  onClick={async () => {
+                    setSavingQuickDays(true);
+                    try {
+                      const current = profile.quick_cook_days ?? [];
+                      const next = active
+                        ? current.filter((x) => x !== d)
+                        : [...current, d];
+                      await onUpdateProfile({ quick_cook_days: next });
+                    } finally {
+                      setSavingQuickDays(false);
+                    }
+                  }}
+                  className={`h-8 px-2.5 rounded-lg text-[12px] font-medium border transition-colors disabled:opacity-50 ${
+                    active
+                      ? 'bg-[#4D7C0F] text-[#FAF7F2] border-[#4D7C0F]'
+                      : 'bg-[#FAF7F2] text-[#575148] border-[#E4DDD0] hover:text-[#1C1A17]'
+                  }`}
+                >
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Schedule Ledger (Current Day or 7-Day Week) */}
       <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden divide-y divide-[#E4DDD0]">
@@ -769,10 +845,20 @@ export function MealPlanPage({
               }`}
             >
               {/* Day Label Cell */}
-              <div className="px-4 py-3.5 bg-[#F2ECE1] flex lg:flex-col items-center lg:items-start justify-between lg:justify-start gap-1.5">
-                <span className="font-display font-semibold text-[17px] text-[#1C1A17]">
-                  {day}
-                </span>
+              <div className="px-4 py-3.5 bg-[#F2ECE1] flex lg:flex-col items-center lg:items-start justify-between lg:justify-start gap-1.5 relative">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-display font-semibold text-[17px] text-[#1C1A17]">
+                    {day}
+                  </span>
+                  {(profile.quick_cook_days ?? []).includes(day) && (
+                    <span
+                      title="Quick-cook day (≤20m / Basic)"
+                      className="inline-flex items-center text-[#4D7C0F]"
+                    >
+                      <Zap className="w-3.5 h-3.5" strokeWidth={2} />
+                    </span>
+                  )}
+                </div>
                 <span
                   className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
                     isCookingDay
@@ -782,6 +868,82 @@ export function MealPlanPage({
                 >
                   {isCookingDay ? 'Cooking day' : 'Rest / Flex'}
                 </span>
+                <button
+                  type="button"
+                  disabled={copyingDay}
+                  onClick={() =>
+                    setCopySourceDay((prev) => (prev === day ? null : day))
+                  }
+                  className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#575148] hover:text-[#1C1A17] disabled:opacity-50"
+                >
+                  <Copy className="w-3 h-3" strokeWidth={1.75} />
+                  <span>Copy Day</span>
+                </button>
+                {copySourceDay === day && (
+                  <div className="mt-1 p-2 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] shadow-md z-20 flex flex-wrap gap-1 w-44">
+                    <span className="w-full text-[10.5px] font-medium text-[#6B6358]">
+                      Copy {day} to:
+                    </span>
+                    {DAYS_ORDER.filter((d) => d !== day).map((targetDay) => (
+                      <button
+                        key={targetDay}
+                        type="button"
+                        disabled={copyingDay}
+                        onClick={async () => {
+                          setCopyingDay(true);
+                          try {
+                            for (const col of MEAL_COLUMNS) {
+                              const src = slotMap.get(`${day}:${col.key}`);
+                              const srcDishes =
+                                src?.dishes && src.dishes.length > 0
+                                  ? src.dishes
+                                  : src?.recipe_id !== null || src?.custom_title
+                                    ? [
+                                        {
+                                          recipe_id: src?.recipe_id ?? null,
+                                          custom_title: src?.custom_title ?? null,
+                                        },
+                                      ]
+                                    : [];
+                              if (srcDishes.length === 0) {
+                                await onUpdateSlot({
+                                  day_of_week: targetDay,
+                                  meal_type: col.key,
+                                  recipe_id: null,
+                                  custom_title: null,
+                                  is_locked: false,
+                                });
+                              } else {
+                                await onUpdateSlot({
+                                  day_of_week: targetDay,
+                                  meal_type: col.key,
+                                  recipe_id: srcDishes[0].recipe_id,
+                                  custom_title: srcDishes[0].custom_title,
+                                  is_locked: true,
+                                });
+                                for (let i = 1; i < srcDishes.length; i += 1) {
+                                  await onAddSlotDish({
+                                    day_of_week: targetDay,
+                                    meal_type: col.key,
+                                    recipe_id: srcDishes[i].recipe_id,
+                                    custom_title: srcDishes[i].custom_title,
+                                  });
+                                }
+                              }
+                            }
+                            setCopySourceDay(null);
+                            setSelectedDay(targetDay);
+                          } finally {
+                            setCopyingDay(false);
+                          }
+                        }}
+                        className="px-2 py-1 rounded bg-[#FAF7F2] hover:bg-[#ECFCCB] border border-[#E4DDD0] text-[11px] font-medium text-[#1C1A17]"
+                      >
+                        {targetDay}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 3 Meal Slots */}

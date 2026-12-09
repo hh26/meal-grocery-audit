@@ -14,6 +14,7 @@ const updateProfileSchema = z.object({
   dietary: z.array(z.string().trim().min(1).max(60)).optional(),
   dislikes: z.array(z.string().trim().min(1).max(60)).optional(),
   cuisines: z.array(z.string().trim().min(1).max(60)).optional(),
+  quick_cook_days: z.array(z.enum(DAYS_OF_WEEK)).optional(),
   onboarding_completed: z.boolean().optional(),
 });
 

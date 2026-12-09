@@ -53,6 +53,7 @@ export interface UpdateProfileInput {
   dietary?: string[];
   dislikes?: string[];
   cuisines?: string[];
+  quick_cook_days?: DayOfWeek[];
   onboarding_completed?: boolean;
 }
 
@@ -117,7 +118,26 @@ export async function getProfile(db: DbClient, householdId: string): Promise<Kit
   if (!row) {
     throw new Error(`Kitchen profile missing for household ${householdId}`);
   }
-  return mapProfileRow(row);
+  const profile = mapProfileRow(row);
+  const quickRow = await db.queryOne<{ value: string }>(
+    `SELECT value FROM app_settings WHERE household_id = ? AND key = 'quick_cook_days'`,
+    [householdId]
+  );
+  if (quickRow?.value) {
+    try {
+      const parsed = JSON.parse(quickRow.value);
+      if (Array.isArray(parsed)) {
+        profile.quick_cook_days = parsed.filter((d): d is DayOfWeek =>
+          (DAYS_OF_WEEK as readonly string[]).includes(String(d))
+        );
+      }
+    } catch {
+      profile.quick_cook_days = [];
+    }
+  } else {
+    profile.quick_cook_days = [];
+  }
+  return profile;
 }
 
 export async function updateProfile(
@@ -163,6 +183,15 @@ export async function updateProfile(
       householdId,
     ]
   );
+
+  if (patch.quick_cook_days !== undefined) {
+    await db.run(
+      `INSERT INTO app_settings (household_id, key, value)
+       VALUES (?, 'quick_cook_days', ?)
+       ON CONFLICT (household_id, key) DO UPDATE SET value = excluded.value`,
+      [householdId, JSON.stringify(patch.quick_cook_days)]
+    );
+  }
 
   return getProfile(db, householdId);
 }
@@ -359,6 +388,7 @@ export async function generateMealPlan(
 
   const profile = await getProfile(db, householdId);
   const cookingDaysSet = new Set(profile.cooking_days);
+  const quickCookDaysSet = new Set(profile.quick_cook_days ?? []);
 
   const existingRows = await db.queryAll<MealPlanSlotRow>(
     'SELECT * FROM meal_plan_slots WHERE household_id = ?',
@@ -477,6 +507,15 @@ export async function generateMealPlan(
           );
           if (preferredCandidates.length > 0) {
             candidates = preferredCandidates;
+          }
+        }
+
+        if (quickCookDaysSet.has(day)) {
+          const quickCandidates = candidates.filter(
+            (c) => c.steps.length === 0 || c.prep_minutes + c.cook_minutes <= 20
+          );
+          if (quickCandidates.length > 0) {
+            candidates = quickCandidates;
           }
         }
 

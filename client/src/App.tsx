@@ -1517,6 +1517,10 @@ export function App() {
           onAddSlotDish={handleAddSlotDish}
           onUpdateDish={handleUpdateDish}
           onRemoveDish={handleRemoveDish}
+          onUpdateProfile={async (patch) => {
+            const res = await api.updateProfile(patch);
+            setProfile(res.profile);
+          }}
           onRetry={() => {
             void refreshProfile();
             void refreshMealPlan();
@@ -1602,6 +1606,16 @@ export function App() {
           pantryItems={pantryItems}
           onClose={() => setCookModeRecipe(null)}
           onFinishCook={handleFinishCook}
+          onAddPantryItemToShopList={async (item) => {
+            await api.addChecklistItem({
+              ingredient_name: item.name,
+              item_type: 'grocery',
+              shop_bucket: item.shop_bucket,
+              pack_label: item.quantity_label || '1 pack',
+              source: 'pantry_low',
+            });
+            await refreshChecklist();
+          }}
         />
 
         <SettingsModal

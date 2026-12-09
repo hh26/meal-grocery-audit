@@ -197,4 +197,33 @@ describe('OneStopMealPrep — Bootstrap & Offline Chat Quick Commands', () => {
       .send({})
       .expect(200);
   });
+
+  it('persists quick_cook_days on profile and prefers <=20m/basic dishes on those days', async () => {
+    const profRes = await request(instance.app)
+      .put('/api/profile')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({ quick_cook_days: ['Wed'] })
+      .expect(200);
+    assert.deepEqual(profRes.body.profile.quick_cook_days, ['Wed']);
+
+    const genRes = await request(instance.app)
+      .post('/api/meal-plan/generate')
+      .set('x-test-user-id', 'variety-user-1')
+      .send({ respectLocked: false, days: ['Wed'] })
+      .expect(200);
+
+    const wedSlots = (genRes.body.slots as Array<{
+      day_of_week: string;
+      recipe: { prep_minutes: number; cook_minutes: number; steps: unknown[] } | null;
+    }>).filter((s) => s.day_of_week === 'Wed' && s.recipe !== null);
+
+    assert.ok(wedSlots.length > 0);
+    for (const s of wedSlots) {
+      const r = s.recipe!;
+      assert.ok(
+        r.steps.length === 0 || r.prep_minutes + r.cook_minutes <= 20,
+        'Expected quick_cook_days slot to pick <=20m or basic dish',
+      );
+    }
+  });
 });

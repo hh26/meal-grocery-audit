@@ -116,6 +116,7 @@ export interface KitchenProfile {
   dietary: string[];
   dislikes: string[];
   cuisines: string[];
+  quick_cook_days?: DayOfWeek[];
   onboarding_completed: boolean;
   updated_at: string;
 }

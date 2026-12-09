@@ -11,6 +11,8 @@ import {
   Play,
   Plus,
   RotateCcw,
+  ShoppingBag,
+  Sun,
   Utensils,
   X,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ interface CookModeModalProps {
     recipeId: number,
     payload: MarkRecipeCookedInput,
   ) => Promise<void>;
+  onAddPantryItemToShopList?: (item: PantryItem) => Promise<void>;
 }
 
 function formatAmount(value: number): string {
@@ -89,6 +92,7 @@ export function CookModeModal({
   pantryItems,
   onClose,
   onFinishCook,
+  onAddPantryItemToShopList,
 }: CookModeModalProps) {
   const [servings, setServings] = useState<number>(2);
   const [unitMode, setUnitMode] = useState<'household' | 'metric'>('household');
@@ -101,6 +105,8 @@ export function CookModeModal({
   const [postCookChoices, setPostCookChoices] = useState<
     Record<number, PostCookChoice>
   >({});
+  const [addToShopListIds, setAddToShopListIds] = useState<Set<number>>(new Set());
+  const [wakeLockActive, setWakeLockActive] = useState(false);
   const [submittingFinish, setSubmittingFinish] = useState<boolean>(false);
   const [finishError, setFinishError] = useState<string | null>(null);
   const [showCelebration, setShowCelebration] = useState<boolean>(false);
@@ -154,6 +160,56 @@ export function CookModeModal({
       defaults[item.id] = Boolean(item.is_perishable) ? 'low' : 'keep';
     }
     setPostCookChoices(defaults);
+    setAddToShopListIds(new Set());
+  }, [recipe?.id]);
+
+  // Keep screen awake while Cook Mode is open
+  useEffect(() => {
+    if (!recipe) {
+      setWakeLockActive(false);
+      return;
+    }
+    let sentinel: { release: () => Promise<void>; addEventListener?: (ev: string, fn: () => void) => void } | null = null;
+    let cancelled = false;
+
+    async function requestLock() {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<typeof sentinel> };
+        };
+        if (!nav.wakeLock || cancelled) return;
+        const lock = await nav.wakeLock.request('screen');
+        if (cancelled) {
+          await lock?.release();
+          return;
+        }
+        sentinel = lock;
+        setWakeLockActive(true);
+        lock?.addEventListener?.('release', () => {
+          if (!cancelled) setWakeLockActive(false);
+        });
+      } catch {
+        setWakeLockActive(false);
+      }
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === 'visible' && !sentinel) {
+        void requestLock();
+      }
+    }
+
+    void requestLock();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+        sentinel = null;
+      }
+      setWakeLockActive(false);
+    };
   }, [recipe?.id]);
 
   // Keyboard navigation: Left/Right arrows + Escape
@@ -322,6 +378,10 @@ export function CookModeModal({
 
     try {
       await onFinishCook(recipe.id, { markLowIds, markOutIds });
+      if (onAddPantryItemToShopList && addToShopListIds.size > 0) {
+        const toAdd = matchedPantryRows.filter((item) => addToShopListIds.has(item.id));
+        await Promise.all(toAdd.map((item) => onAddPantryItemToShopList(item)));
+      }
       setSubmittingFinish(false);
       setShowCelebration(true);
       finishTimerRef.current = window.setTimeout(() => {
@@ -363,6 +423,15 @@ export function CookModeModal({
           >
             {recipe.title}
           </h2>
+          {wakeLockActive && (
+            <span
+              title="Screen will stay awake while cooking"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFCCB] border border-[#C4E88B] text-[11px] font-medium text-[#365314] shrink-0"
+            >
+              <Sun className="w-3 h-3" strokeWidth={1.75} />
+              <span>Screen Awake</span>
+            </span>
+          )}
         </div>
 
         <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 sm:gap-2.5">
@@ -653,40 +722,73 @@ export function CookModeModal({
                           </div>
                         </div>
 
-                        <div
-                          className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 shrink-0"
-                          role="group"
-                          aria-label={`Post-cook status for ${item.name}`}
-                        >
-                          {(
-                            [
-                              { key: 'keep', label: 'Keep Plenty' },
-                              { key: 'low', label: 'Running Low' },
-                              { key: 'out', label: 'Out' },
-                            ] as const
-                          ).map((opt) => (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <div
+                            className="inline-flex rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] p-0.5 shrink-0"
+                            role="group"
+                            aria-label={`Post-cook status for ${item.name}`}
+                          >
+                            {(
+                              [
+                                { key: 'keep', label: 'Keep Plenty' },
+                                { key: 'low', label: 'Running Low' },
+                                { key: 'out', label: 'Out' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() => {
+                                  setPostCookChoices((prev) => ({
+                                    ...prev,
+                                    [item.id]: opt.key,
+                                  }));
+                                  if (opt.key === 'out') {
+                                    setAddToShopListIds((prev) => new Set(prev).add(item.id));
+                                  } else if (opt.key === 'keep') {
+                                    setAddToShopListIds((prev) => {
+                                      const next = new Set(prev);
+                                      next.delete(item.id);
+                                      return next;
+                                    });
+                                  }
+                                }}
+                                className={`min-h-[34px] px-2.5 rounded-md text-[12px] font-medium transition-colors ${
+                                  choice === opt.key
+                                    ? opt.key === 'keep'
+                                      ? 'bg-[#4D7C0F] text-[#FAF7F2]'
+                                      : opt.key === 'low'
+                                        ? 'bg-[#B45309] text-[#FAF7F2]'
+                                        : 'bg-[#B91C1C] text-[#FAF7F2]'
+                                    : 'text-[#575148] hover:text-[#1C1A17]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          {onAddPantryItemToShopList && (choice === 'low' || choice === 'out') && (
                             <button
-                              key={opt.key}
                               type="button"
+                              aria-pressed={addToShopListIds.has(item.id)}
                               onClick={() =>
-                                setPostCookChoices((prev) => ({
-                                  ...prev,
-                                  [item.id]: opt.key,
-                                }))
+                                setAddToShopListIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(item.id)) next.delete(item.id);
+                                  else next.add(item.id);
+                                  return next;
+                                })
                               }
-                              className={`min-h-[34px] px-2.5 rounded-md text-[12px] font-medium transition-colors ${
-                                choice === opt.key
-                                  ? opt.key === 'keep'
-                                    ? 'bg-[#4D7C0F] text-[#FAF7F2]'
-                                    : opt.key === 'low'
-                                      ? 'bg-[#B45309] text-[#FAF7F2]'
-                                      : 'bg-[#B91C1C] text-[#FAF7F2]'
-                                  : 'text-[#575148] hover:text-[#1C1A17]'
+                              className={`min-h-[34px] px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                addToShopListIds.has(item.id)
+                                  ? 'bg-[#ECFCCB] border-[#4D7C0F] text-[#365314]'
+                                  : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:text-[#1C1A17]'
                               }`}
                             >
-                              {opt.label}
+                              <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              <span>{addToShopListIds.has(item.id) ? 'On Shop List' : '+ Shop List'}</span>
                             </button>
-                          ))}
+                          )}
                         </div>
                       </div>
                     );
