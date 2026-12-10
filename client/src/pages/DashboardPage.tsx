@@ -292,7 +292,12 @@ export function DashboardPage({
   return (
     <div className="space-y-6">
       {/* Editorial Kitchen Overview Hero */}
-      <section className="rounded-2xl bg-gradient-to-br from-[#FFFFFF] via-[#FAF7F2] to-[#EEF5DE] border border-[#DCE7C5] p-5 sm:p-6 shadow-[0_2px_14px_rgba(28,26,23,0.05)]">
+      <section
+        className="rounded-2xl border border-[#DCE7C5] p-5 sm:p-6 shadow-[0_2px_14px_rgba(28,26,23,0.05)]"
+        style={{
+          background: 'linear-gradient(135deg, var(--hero-from), var(--hero-to))',
+        }}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-[#4D7C0F]">

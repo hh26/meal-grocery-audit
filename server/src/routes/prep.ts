@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DbClient } from '../db/dbClient.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { generatePrepTasks, getPrepTasks, updatePrepTask } from '../services/prepService.js';
+import { DAYS_OF_WEEK, type DayOfWeek } from '../types.js';
 import { asyncRoute } from '../utils/asyncRoute.js';
 
 const patchPrepSchema = z.object({
@@ -25,7 +26,13 @@ export function createPrepRouter(db: DbClient): Router {
     '/generate',
     asyncRoute(async (req, res) => {
       const householdId = (req as AuthenticatedRequest).householdId!;
-      const tasks = await generatePrepTasks(db, householdId);
+      const rawFromDay = req.body?.fromDay;
+      const fromDay =
+        typeof rawFromDay === 'string' &&
+        (DAYS_OF_WEEK as readonly string[]).includes(rawFromDay)
+          ? (rawFromDay as DayOfWeek)
+          : undefined;
+      const tasks = await generatePrepTasks(db, householdId, { fromDay });
       res.json({ tasks });
     })
   );

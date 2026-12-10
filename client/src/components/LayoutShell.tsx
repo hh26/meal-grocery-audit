@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AmbientKitchenLayer } from './AmbientKitchenLayer';
 import {
   CalendarDays,
   CheckSquare,
@@ -45,6 +46,7 @@ interface LayoutShellProps {
   householdName?: string;
   userEmail?: string | null;
   onSignOut?: () => void;
+  ambientEnabled?: boolean;
   rightPanel?: ReactNode;
   children: ReactNode;
 }
@@ -83,6 +85,7 @@ export function LayoutShell({
   householdName,
   userEmail,
   onSignOut,
+  ambientEnabled = true,
   rightPanel,
   children,
 }: LayoutShellProps) {
@@ -139,7 +142,8 @@ export function LayoutShell({
   }
 
   return (
-    <div className="min-h-[100dvh] bg-[#FAF7F2] text-[#1C1A17] flex flex-col">
+    <div className="min-h-[100dvh] bg-[#FAF7F2] text-[#1C1A17] flex flex-col relative">
+      <AmbientKitchenLayer activeTab={activeTab} enabled={ambientEnabled} />
       {/* Single-Row Top Header Navigation */}
       <header className="sticky top-0 z-30 min-h-14 pt-[env(safe-area-inset-top,0px)] bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E4DDD0] px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 lg:gap-3">
         <div className="flex items-center gap-2 lg:gap-5 min-w-0 flex-1">
@@ -260,7 +264,7 @@ export function LayoutShell({
       </header>
 
       {/* Calm Centered Workspace */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
+      <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
         {(!isOnline || apiConnected === false) && (
           <div
             role="status"

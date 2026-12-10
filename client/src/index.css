@@ -247,6 +247,47 @@ select {
   animation: dabbaShimmer 480ms var(--ease-kitchen) forwards;
 }
 
+@keyframes ambientFallSway {
+  0% { transform: translate3d(0, -24px, 0) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.16; }
+  50% { transform: translate3d(18px, 45vh, 0) rotate(110deg); }
+  85% { opacity: 0.16; }
+  100% { transform: translate3d(-12px, 102vh, 0) rotate(220deg); opacity: 0; }
+}
+
+@keyframes ambientRiseSteam {
+  0% { transform: translate3d(0, 20px, 0) scale(0.85); opacity: 0; }
+  20% { opacity: 0.14; }
+  60% { transform: translate3d(14px, -45vh, 0) scale(1.15); }
+  100% { transform: translate3d(-10px, -98vh, 0) scale(1.35); opacity: 0; }
+}
+
+@keyframes ambientFloatMote {
+  0% { transform: translate3d(0, 0, 0) scale(0.9); opacity: 0; }
+  25% { opacity: 0.2; }
+  50% { transform: translate3d(12px, -35px, 0) scale(1.15); }
+  75% { opacity: 0.16; }
+  100% { transform: translate3d(-8px, -75px, 0) scale(0.85); opacity: 0; }
+}
+
+@keyframes ambientRiseBubble {
+  0% { transform: translate3d(0, 10px, 0) scale(0.7); opacity: 0; }
+  20% { opacity: 0.18; }
+  80% { opacity: 0.14; }
+  100% { transform: translate3d(6px, -98vh, 0) scale(1.15); opacity: 0; }
+}
+
+@keyframes ambientPulseRing {
+  0% { transform: scale(0.5); opacity: 0.2; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+
+.animate-ambient-herbs { animation: ambientFallSway linear infinite; }
+.animate-ambient-steam { animation: ambientRiseSteam ease-in-out infinite; }
+.animate-ambient-spices { animation: ambientFloatMote ease-in-out infinite; }
+.animate-ambient-bubbles { animation: ambientRiseBubble ease-in infinite; }
+.animate-ambient-rings { animation: ambientPulseRing ease-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-drawer-in,
   .animate-check-draw,
@@ -255,7 +296,12 @@ select {
   .animate-step-slide,
   .animate-confetti-float,
   .animate-timer-ring,
-  .animate-dabba-shimmer {
+  .animate-dabba-shimmer,
+  .animate-ambient-herbs,
+  .animate-ambient-steam,
+  .animate-ambient-spices,
+  .animate-ambient-bubbles,
+  .animate-ambient-rings {
     animation: none !important;
     stroke-dashoffset: 0 !important;
   }

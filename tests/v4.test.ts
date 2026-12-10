@@ -131,7 +131,10 @@ describe('OneStopMealPrep V4 — Batch Meal Prep Planner API', () => {
       .send({ day_of_week: 'Thu', meal_type: 'dinner', recipe_id: customRecipeId })
       .expect(200);
 
-    const gen1 = await request(instance.app).post('/api/prep/generate').expect(200);
+    const gen1 = await request(instance.app)
+      .post('/api/prep/generate')
+      .send({ fromDay: 'Mon' })
+      .expect(200);
     const tasks1 = gen1.body.tasks as PrepTask[];
 
     // 'Onion-Tomato Bhuna Masala Base' must appear only once with both recipe titles merged in linked_recipes
@@ -149,7 +152,10 @@ describe('OneStopMealPrep V4 — Batch Meal Prep Planner API', () => {
       .expect(200);
 
     // Re-generate and ensure is_done: true is preserved for that task
-    const gen2 = await request(instance.app).post('/api/prep/generate').expect(200);
+    const gen2 = await request(instance.app)
+      .post('/api/prep/generate')
+      .send({ fromDay: 'Mon' })
+      .expect(200);
     const tasks2 = gen2.body.tasks as PrepTask[];
     const bhunaAfter = tasks2.find(
       (t) => t.title.toLowerCase() === 'onion-tomato bhuna masala base'
@@ -161,6 +167,20 @@ describe('OneStopMealPrep V4 — Batch Meal Prep Planner API', () => {
     const otherTask = tasks2.find((t) => t.id !== bhunaAfter.id);
     assert.ok(otherTask);
     assert.equal(otherTask.is_done, false);
+
+    // Generating from Thu onward skips Mon–Wed slots
+    const genThu = await request(instance.app)
+      .post('/api/prep/generate')
+      .send({ fromDay: 'Thu' })
+      .expect(200);
+    const thuTasks = genThu.body.tasks as PrepTask[];
+    const thuBhuna = thuTasks.find(
+      (t) => t.title.toLowerCase() === 'onion-tomato bhuna masala base'
+    );
+    assert.ok(thuBhuna);
+    assert.ok(thuBhuna.linked_recipes.includes('Test Bhuna Paneer Masala'));
+    assert.equal(thuBhuna.linked_recipes.includes(rajma.title), false);
+    assert.ok(thuBhuna.lead_time.includes('Thu'));
   });
 });
 

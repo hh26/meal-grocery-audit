@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bell, Check, KeyRound, Loader2, Settings, Smartphone, Trash2, X } from 'lucide-react';
+import { Bell, Check, KeyRound, Loader2, Palette, Settings, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { THEME_OPTIONS, type ThemeId } from '../lib/theme';
 import type { ReminderSettings, SettingsStatus } from '../types/api';
 
 function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
@@ -18,6 +19,10 @@ interface SettingsModalProps {
   open: boolean;
   status: SettingsStatus;
   reminderSettings?: ReminderSettings;
+  themeId: ThemeId;
+  ambientEnabled: boolean;
+  onChangeTheme: (id: ThemeId) => void;
+  onToggleAmbient: (enabled: boolean) => void;
   onClose: () => void;
   onSaveApiKey: (apiKey: string) => Promise<void>;
   onSaveReminderSettings?: (patch: Partial<ReminderSettings>) => Promise<void>;
@@ -27,10 +32,15 @@ export function SettingsModal({
   open,
   status,
   reminderSettings,
+  themeId,
+  ambientEnabled,
+  onChangeTheme,
+  onToggleAmbient,
   onClose,
   onSaveApiKey,
   onSaveReminderSettings,
 }: SettingsModalProps) {
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'ai' | 'reminders'>('theme');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [keyMessage, setKeyMessage] = useState<string | null>(null);
@@ -166,8 +176,112 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-6 max-h-[80dvh] overflow-y-auto">
+        {/* Compact Section Tabs */}
+        <div className="flex border-b border-[#E4DDD0] bg-[#FFFFFF] px-4 gap-1">
+          {(
+            [
+              { key: 'theme', label: 'Themes & Ambiance' },
+              { key: 'ai', label: 'AI Co-pilot' },
+              { key: 'reminders', label: 'Reminders' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveSettingsTab(t.key)}
+              className={`px-3 py-2.5 text-[13px] font-medium border-b-2 transition-colors ${
+                activeSettingsTab === t.key
+                  ? 'border-[#4D7C0F] text-[#4D7C0F]'
+                  : 'border-transparent text-[#575148] hover:text-[#1C1A17]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="px-6 py-4 space-y-5 max-h-[75dvh] overflow-y-auto">
+          {/* Theme & Ambient Animations Section */}
+          {activeSettingsTab === 'theme' && (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+                <h3 className="font-display font-semibold text-[17px] text-[#1C1A17]">
+                  Kitchen Theme &amp; Ambiance
+                </h3>
+              </div>
+              <span className="text-[11.5px] font-medium px-2.5 py-0.5 rounded-full bg-[#F2ECE1] border border-[#E4DDD0] text-[#575148]">
+                Saved on device
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {THEME_OPTIONS.map((t) => {
+                const selected = themeId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onChangeTheme(t.id)}
+                    aria-pressed={selected}
+                    className={`p-2.5 rounded-xl border text-left transition-all ${
+                      selected
+                        ? 'border-[#4D7C0F] bg-[#ECFCCB] ring-2 ring-[#4D7C0F]/30'
+                        : 'border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                      <div className="flex items-center -space-x-1">
+                        {t.swatches.map((hex) => (
+                          <span
+                            key={hex}
+                            className="w-4 h-4 rounded-full border border-black/15"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                      {t.isDark && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#1C1A17] text-[#FAF7F2]">
+                          Dark
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[12.5px] font-semibold text-[#1C1A17] leading-tight">
+                      {t.label}
+                    </div>
+                    <div className="text-[11px] text-[#6B6358] truncate">
+                      {t.subtitle}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] cursor-pointer">
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Sparkles className="w-4 h-4 text-[#4D7C0F] shrink-0" strokeWidth={1.75} />
+                <span>
+                  <span className="block text-[13px] font-medium text-[#1C1A17]">
+                    Tab-specific kitchen animations
+                  </span>
+                  <span className="block text-[11.5px] text-[#6B6358]">
+                    Mild floating herbs, steam, spices &amp; bubbles per tab.
+                  </span>
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={ambientEnabled}
+                onChange={(e) => onToggleAmbient(e.target.checked)}
+                className="w-4 h-4 accent-[#4D7C0F] shrink-0"
+              />
+            </label>
+          </section>
+          )}
+
           {/* Gemini API Key Section */}
+          {activeSettingsTab === 'ai' && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -240,9 +354,10 @@ export function SettingsModal({
               </p>
             )}
           </section>
+          )}
 
-          {onSaveReminderSettings && (
-            <section className="pt-5 border-t border-[#E4DDD0] space-y-3">
+          {activeSettingsTab === 'reminders' && onSaveReminderSettings && (
+            <section className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Bell className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />

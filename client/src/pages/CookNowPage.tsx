@@ -223,13 +223,13 @@ export function CookNowPage({
             >
               <svg viewBox="0 0 48 48" className="w-10 h-10" fill="none">
                 <circle cx="24" cy="24" r="17" stroke="currentColor" strokeWidth="2.2" />
-                <circle cx="24" cy="24" r="4.5" fill="#F59E0B" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="24" cy="13.5" r="3.2" fill="#ECFCCB" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="33.1" cy="18.8" r="3.2" fill="#FEF3C7" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="33.1" cy="29.2" r="3.2" fill="#FEE2E2" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="24" cy="34.5" r="3.2" fill="#ECFCCB" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="14.9" cy="29.2" r="3.2" fill="#FFEDD5" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="14.9" cy="18.8" r="3.2" fill="#FEF3C7" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="24" cy="24" r="4.5" fill="var(--status-soon)" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="24" cy="13.5" r="3.2" fill="var(--accent-soft)" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="33.1" cy="18.8" r="3.2" fill="var(--status-low-bg)" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="33.1" cy="29.2" r="3.2" fill="var(--status-out-bg)" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="24" cy="34.5" r="3.2" fill="var(--accent-soft)" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="14.9" cy="29.2" r="3.2" fill="var(--status-soon-bg)" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="14.9" cy="18.8" r="3.2" fill="var(--status-low-bg)" stroke="currentColor" strokeWidth="1.8" />
               </svg>
             </div>
             <div className="min-w-0">

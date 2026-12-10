@@ -56,6 +56,14 @@ import {
   type BootstrapPayload,
   type HouseholdInfo,
 } from './lib/api';
+import {
+  applyTheme,
+  getStoredAmbientEnabled,
+  getStoredTheme,
+  setStoredAmbientEnabled,
+  setStoredTheme,
+  type ThemeId,
+} from './lib/theme';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   enqueueOfflineMutation,
@@ -258,6 +266,21 @@ export function App() {
   const [offlineQueue, setOfflineQueue] = useState<OfflineMutation[]>(() =>
     loadOfflineQueue(),
   );
+  const [themeId, setThemeId] = useState<ThemeId>(() => getStoredTheme());
+  const [ambientEnabled, setAmbientEnabled] = useState<boolean>(() =>
+    getStoredAmbientEnabled(),
+  );
+
+  function handleChangeTheme(next: ThemeId) {
+    setThemeId(next);
+    setStoredTheme(next);
+    applyTheme(next);
+  }
+
+  function handleToggleAmbient(enabled: boolean) {
+    setAmbientEnabled(enabled);
+    setStoredAmbientEnabled(enabled);
+  }
 
   useEffect(() => {
     if (!supabase) {
@@ -1326,6 +1349,7 @@ export function App() {
       householdName={activeHousehold?.name}
       userEmail={session?.user?.email ?? null}
       onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
+      ambientEnabled={ambientEnabled}
       rightPanel={
         <>
           <FloatingCopilotBubble
@@ -1622,6 +1646,10 @@ export function App() {
           open={settingsOpen}
           status={settingsStatus}
           reminderSettings={reminderSettings}
+          themeId={themeId}
+          ambientEnabled={ambientEnabled}
+          onChangeTheme={handleChangeTheme}
+          onToggleAmbient={handleToggleAmbient}
           onClose={() => setSettingsOpen(false)}
           onSaveApiKey={handleSaveApiKey}
           onSaveReminderSettings={handleSaveReminderSettings}

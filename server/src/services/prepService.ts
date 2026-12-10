@@ -7,7 +7,7 @@ import {
   type PrepTaskRow,
   type RecipeRow,
 } from '../db/mappers.js';
-import { normalizeName, type PantryItem, type PrepCategory, type PrepTask } from '../types.js';
+import { DAYS_OF_WEEK, normalizeName, type DayOfWeek, type PantryItem, type PrepCategory, type PrepTask } from '../types.js';
 
 interface DraftPrepTask {
   title: string;
@@ -143,9 +143,16 @@ export async function getPrepTasks(
   return rows.map(mapPrepTaskRow);
 }
 
+function getCurrentIstDayOfWeek(): DayOfWeek {
+  const istNow = new Date(Date.now() + 330 * 60 * 1000);
+  const idx = (istNow.getUTCDay() + 6) % 7;
+  return DAYS_OF_WEEK[idx] ?? 'Mon';
+}
+
 export async function generatePrepTasks(
   db: DbClient,
   householdId = 'default-household',
+  options?: { fromDay?: DayOfWeek },
 ): Promise<PrepTask[]> {
   const existingRows = await db.queryAll<{ title: string; is_done: number }>(
     'SELECT title, is_done FROM prep_tasks WHERE household_id = ?',
@@ -156,17 +163,41 @@ export async function generatePrepTasks(
     doneByTitle.set(normalizeName(row.title), row.is_done);
   }
 
-  const plannedRecipeRows = await db.queryAll<RecipeRow>(
-    `SELECT DISTINCT r.*
-     FROM recipes r
-     WHERE r.household_id = ?
-       AND r.id IN (
-         SELECT recipe_id FROM meal_plan_slot_dishes WHERE household_id = ? AND recipe_id IS NOT NULL
-         UNION
-         SELECT recipe_id FROM meal_plan_slots WHERE household_id = ? AND recipe_id IS NOT NULL
-       )`,
+  const allSlotLinks = await db.queryAll<{ recipe_id: number; day_of_week: string }>(
+    `SELECT d.recipe_id AS recipe_id, s.day_of_week AS day_of_week
+     FROM meal_plan_slot_dishes d
+     JOIN meal_plan_slots s ON s.id = d.slot_id
+     WHERE d.household_id = ? AND s.household_id = ?
+       AND d.recipe_id IS NOT NULL AND d.is_cooked = 0 AND s.is_cooked = 0
+     UNION
+     SELECT recipe_id, day_of_week
+     FROM meal_plan_slots
+     WHERE household_id = ? AND recipe_id IS NOT NULL AND is_cooked = 0`,
     [householdId, householdId, householdId],
   );
+
+  const fromDay = options?.fromDay ?? getCurrentIstDayOfWeek();
+  const fromIdx = Math.max(0, DAYS_OF_WEEK.indexOf(fromDay));
+  const remainingDays = new Set<string>(DAYS_OF_WEEK.slice(fromIdx));
+  const remainingLinks = allSlotLinks.filter((l) => remainingDays.has(l.day_of_week));
+  const slotLinks = remainingLinks.length > 0 ? remainingLinks : allSlotLinks;
+
+  const daysByRecipeId = new Map<number, Set<string>>();
+  for (const link of slotLinks) {
+    const set = daysByRecipeId.get(link.recipe_id) ?? new Set<string>();
+    set.add(link.day_of_week);
+    daysByRecipeId.set(link.recipe_id, set);
+  }
+
+  const recipeIds = Array.from(daysByRecipeId.keys());
+  let plannedRecipeRows: RecipeRow[] = [];
+  if (recipeIds.length > 0) {
+    const placeholders = recipeIds.map(() => '?').join(',');
+    plannedRecipeRows = await db.queryAll<RecipeRow>(
+      `SELECT * FROM recipes WHERE household_id = ? AND id IN (${placeholders})`,
+      [householdId, ...recipeIds],
+    );
+  }
 
   const consolidated = new Map<string, DraftPrepTask>();
 
@@ -196,18 +227,20 @@ export async function generatePrepTasks(
 
   for (const rRow of plannedRecipeRows) {
     const recipe = mapRecipeRow(rRow);
+    const plannedDays = Array.from(daysByRecipeId.get(recipe.id) ?? []);
+    const daySuffix = plannedDays.length > 0 ? ` (${plannedDays.join(', ')})` : '';
     for (const pt of recipe.prep_tasks) {
       addDraft({
         title: pt.title,
         category: pt.category,
-        lead_time: pt.leadTime,
+        lead_time: `${pt.leadTime}${daySuffix}`,
         storage_note: pt.storageNote,
         linked_recipes: [recipe.title],
       });
     }
   }
 
-  if (consolidated.size < 3) {
+  if (plannedRecipeRows.length === 0) {
     const pantryRows = await db.queryAll<PantryItemRow>(
       'SELECT * FROM pantry_items WHERE household_id = ?',
       [householdId],
