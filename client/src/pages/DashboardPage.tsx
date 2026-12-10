@@ -31,12 +31,14 @@ import type {
 } from '../types/api';
 import type { ActiveTab } from '../components/LayoutShell';
 import { useToast } from '../components/ToastProvider';
+import { DEFAULT_ENABLED_FEATURES, type EnabledFeatures } from '../lib/features';
 import { getLocalDateIso } from '../utils/date';
 
 interface DashboardPageProps {
   householdName?: string;
   loading: boolean;
   searchQuery: string;
+  enabledFeatures?: EnabledFeatures;
   summary: PantrySummary;
   pantryItems: PantryItem[];
   suggestions: RecipeSuggestion[];
@@ -86,6 +88,7 @@ export function DashboardPage({
   householdName,
   loading,
   searchQuery,
+  enabledFeatures = DEFAULT_ENABLED_FEATURES,
   summary,
   pantryItems,
   suggestions,
@@ -309,36 +312,68 @@ export function DashboardPage({
             <p className="mt-1 text-[14px] text-[#575148]">
               {loading
                 ? 'Loading your kitchen pulse…'
-                : `${readyRecipes.length} dishes ready · ${totalDueOrPrepCount} tasks & prep due · ${uncheckedShopItems.length} to shop.`}
+                : (() => {
+                    const parts: string[] = [];
+                    if (enabledFeatures['cook-now']) parts.push(`${readyRecipes.length} dishes ready`);
+                    if (enabledFeatures.tasks) parts.push(`${totalDueOrPrepCount} tasks & prep due`);
+                    if (enabledFeatures['shop-list']) parts.push(`${uncheckedShopItems.length} to shop`);
+                    return parts.length > 0 ? `${parts.join(' · ')}.` : 'Your streamlined workspace.';
+                  })()}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleOpenDigest()}
-              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Sun className="w-4 h-4 text-[#B45309]" strokeWidth={1.75} />
-              <span>Morning Digest</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('cook-now')}
-              className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Flame className="w-4 h-4" strokeWidth={1.75} />
-              <span>Cook Now</span>
-            </button>
+            {(enabledFeatures['meal-plan'] || enabledFeatures.tasks || enabledFeatures['shop-list']) && (
+              <button
+                type="button"
+                onClick={() => void handleOpenDigest()}
+                className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] hover:border-[#4D7C0F] text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Sun className="w-4 h-4 text-[#B45309]" strokeWidth={1.75} />
+                <span>Morning Digest</span>
+              </button>
+            )}
+            {enabledFeatures['cook-now'] && (
+              <button
+                type="button"
+                onClick={() => onNavigate('cook-now')}
+                className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Flame className="w-4 h-4" strokeWidth={1.75} />
+                <span>Cook Now</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* 4 Compact Stat Tiles */}
-        <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Compact Stat Tiles (scales cleanly to visible count) */}
+        {(() => {
+          const visibleTiles = [
+            enabledFeatures['cook-now'] ? 'cook-now' : null,
+            enabledFeatures.pantry ? 'pantry' : null,
+            enabledFeatures['shop-list'] ? 'shop-list' : null,
+            enabledFeatures.tasks ? 'tasks' : null,
+          ].filter(Boolean) as Array<'cook-now' | 'pantry' | 'shop-list' | 'tasks'>;
+          const tileCount = visibleTiles.length;
+          if (tileCount === 0) return null;
+          const lastTile = visibleTiles[tileCount - 1];
+          const gridClass =
+            tileCount === 1
+              ? 'grid-cols-1 sm:max-w-xs'
+              : tileCount === 2
+                ? 'grid-cols-2'
+                : tileCount === 3
+                  ? 'grid-cols-2 lg:grid-cols-3'
+                  : 'grid-cols-2 lg:grid-cols-4';
+          const spanClass = (key: string) =>
+            tileCount === 3 && key === lastTile ? 'col-span-2 lg:col-span-1' : '';
+          return (
+        <div className={`mt-5 grid ${gridClass} gap-3`}>
+          {enabledFeatures['cook-now'] && (
           <button
             type="button"
             onClick={() => onNavigate('cook-now')}
-            className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
+            className={`text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors ${spanClass('cook-now')}`}
           >
             <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Ready to Cook</span>
@@ -349,11 +384,13 @@ export function DashboardPage({
             </p>
             <p className="text-[11.5px] text-[#575148]">100% pantry match</p>
           </button>
+          )}
 
+          {enabledFeatures.pantry && (
           <button
             type="button"
             onClick={onJumpToUseSoon}
-            className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#F5D07A] p-3.5 transition-colors"
+            className={`text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#F5D07A] p-3.5 transition-colors ${spanClass('pantry')}`}
           >
             <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Pantry Watch</span>
@@ -366,11 +403,13 @@ export function DashboardPage({
               Use soon · {lowStockItems.length} low
             </p>
           </button>
+          )}
 
+          {enabledFeatures['shop-list'] && (
           <button
             type="button"
             onClick={() => onNavigate('shop-list')}
-            className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
+            className={`text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors ${spanClass('shop-list')}`}
           >
             <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Shop List</span>
@@ -383,11 +422,13 @@ export function DashboardPage({
               ~₹{checklistData.totals.remainingInr} remaining
             </p>
           </button>
+          )}
 
+          {enabledFeatures.tasks && (
           <button
             type="button"
             onClick={() => onNavigate('tasks')}
-            className="text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors"
+            className={`text-left rounded-xl bg-[#FFFFFF]/90 border border-[#E4DDD0] hover:border-[#C4E88B] p-3.5 transition-colors ${spanClass('tasks')}`}
           >
             <div className="flex items-center justify-between text-[12px] text-[#6B6358]">
               <span>Tasks &amp; Prep</span>
@@ -400,14 +441,52 @@ export function DashboardPage({
               {dueHouseholdTasks.length} tasks · {pendingPrepTasks.length} prep
             </p>
           </button>
+          )}
         </div>
+          );
+        })()}
       </section>
 
-      {/* Main 2-Column Dashboard Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Main Dashboard Grid (scales cleanly for any card count) */}
+      {(() => {
+        const showLeftCol = enabledFeatures['meal-plan'] || enabledFeatures['cook-now'];
+        const showRightCol =
+          enabledFeatures.tasks || enabledFeatures.pantry || enabledFeatures['shop-list'];
+        const leftCount = Number(enabledFeatures['meal-plan']) + Number(enabledFeatures['cook-now']);
+        const rightCount =
+          Number(enabledFeatures.tasks) + Number(enabledFeatures.pantry) + Number(enabledFeatures['shop-list']);
+
+        if (!showLeftCol && !showRightCol) {
+          return (
+            <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-8 text-center">
+              <p className="text-[14px] font-medium text-[#1C1A17]">
+                All kitchen modules are currently hidden.
+              </p>
+              <p className="mt-1 text-[13px] text-[#6B6358]">
+                Open <strong>Settings → Features</strong> anytime to enable the tabs and cards you want.
+              </p>
+            </section>
+          );
+        }
+        return (
+      <div
+        className={`grid grid-cols-1 gap-5 ${
+          showLeftCol && showRightCol ? 'lg:grid-cols-12' : ''
+        }`}
+      >
         {/* Left Column: Today's Menu + Cook Tonight Picks */}
-        <div className="lg:col-span-7 space-y-5">
+        {showLeftCol && (
+        <div
+          className={`${
+            showRightCol
+              ? 'lg:col-span-7 space-y-5'
+              : leftCount === 2
+                ? 'grid grid-cols-1 lg:grid-cols-2 gap-5 items-start'
+                : 'space-y-5'
+          }`}
+        >
           {/* Today's Menu */}
+          {enabledFeatures['meal-plan'] && (
           <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
             <div className="flex items-center justify-between gap-2 mb-4">
               <div className="flex items-center gap-2">
@@ -502,8 +581,10 @@ export function DashboardPage({
               </div>
             )}
           </section>
+          )}
 
           {/* Cook Tonight — Top Picks */}
+          {enabledFeatures['cook-now'] && (
           <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
             <div className="flex items-center justify-between gap-2 mb-4">
               <div className="flex items-center gap-2">
@@ -579,11 +660,23 @@ export function DashboardPage({
               </div>
             )}
           </section>
+          )}
         </div>
+        )}
 
         {/* Right Column: Tasks Due + Use Soon + Shopping */}
-        <div className="lg:col-span-5 space-y-5">
+        {showRightCol && (
+        <div
+          className={`${
+            showLeftCol
+              ? 'lg:col-span-5 space-y-5'
+              : rightCount >= 2
+                ? 'grid grid-cols-1 lg:grid-cols-2 gap-5 items-start'
+                : 'space-y-5'
+          }`}
+        >
           {/* Tasks Due & Pending Prep */}
+          {enabledFeatures.tasks && (
           <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
@@ -705,9 +798,15 @@ export function DashboardPage({
               </div>
             )}
           </section>
+          )}
 
           {/* Use Soon Perishables */}
-          <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
+          {enabledFeatures.pantry && (
+          <section
+            className={`rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)] ${
+              !showLeftCol && rightCount === 3 ? 'lg:col-span-2' : ''
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-[#B45309]" strokeWidth={1.75} />
@@ -734,7 +833,9 @@ export function DashboardPage({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => onNavigate('cook-now')}
+                    onClick={() =>
+                      enabledFeatures['cook-now'] ? onNavigate('cook-now') : onJumpToUseSoon()
+                    }
                     className="px-2.5 py-1.5 rounded-lg bg-[#FEF3C7]/70 border border-[#F5D07A] text-[#92400E] text-[12.5px] font-medium hover:bg-[#FEF3C7] transition-colors"
                   >
                     {item.name}
@@ -744,8 +845,10 @@ export function DashboardPage({
               </div>
             )}
           </section>
+          )}
 
           {/* Shopping List Snapshot */}
+          {enabledFeatures['shop-list'] && (
           <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] p-5 shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
@@ -823,8 +926,12 @@ export function DashboardPage({
               </div>
             )}
           </section>
+          )}
         </div>
+        )}
       </div>
+        );
+      })()}
 
       {/* Morning Digest Preview Modal */}
       {digestOpen && (

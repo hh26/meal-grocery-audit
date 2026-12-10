@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bell, Check, KeyRound, Loader2, Palette, Settings, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import { Bell, Check, KeyRound, LayoutGrid, Loader2, Palette, Settings, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
+import {
+  DEFAULT_ENABLED_FEATURES,
+  FEATURE_META,
+  FEATURE_PRESETS,
+  type EnabledFeatures,
+  type ToggleableFeature,
+} from '../lib/features';
 import { THEME_OPTIONS, type ThemeId } from '../lib/theme';
 import type { ReminderSettings, SettingsStatus } from '../types/api';
 
@@ -21,8 +28,10 @@ interface SettingsModalProps {
   reminderSettings?: ReminderSettings;
   themeId: ThemeId;
   ambientEnabled: boolean;
+  enabledFeatures?: EnabledFeatures;
   onChangeTheme: (id: ThemeId) => void;
   onToggleAmbient: (enabled: boolean) => void;
+  onChangeFeatures?: (next: EnabledFeatures) => void;
   onClose: () => void;
   onSaveApiKey: (apiKey: string) => Promise<void>;
   onSaveReminderSettings?: (patch: Partial<ReminderSettings>) => Promise<void>;
@@ -34,13 +43,15 @@ export function SettingsModal({
   reminderSettings,
   themeId,
   ambientEnabled,
+  enabledFeatures = DEFAULT_ENABLED_FEATURES,
   onChangeTheme,
   onToggleAmbient,
+  onChangeFeatures,
   onClose,
   onSaveApiKey,
   onSaveReminderSettings,
 }: SettingsModalProps) {
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'ai' | 'reminders' | 'tips'>('theme');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'features' | 'ai' | 'reminders' | 'tips'>('theme');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [keyMessage, setKeyMessage] = useState<string | null>(null);
@@ -181,6 +192,7 @@ export function SettingsModal({
           {(
             [
               { key: 'theme', label: 'Themes & Ambiance' },
+              ...(onChangeFeatures ? [{ key: 'features' as const, label: 'Features' }] : []),
               { key: 'ai', label: 'AI Co-pilot' },
               { key: 'reminders', label: 'Reminders' },
               { key: 'tips', label: 'Tips' },
@@ -279,6 +291,98 @@ export function SettingsModal({
               />
             </label>
           </section>
+          )}
+
+          {/* Workspace Features Toggle Section */}
+          {activeSettingsTab === 'features' && onChangeFeatures && (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <LayoutGrid className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+                  <h3 className="font-display font-semibold text-[17px] text-[#1C1A17]">
+                    Customize Visible Features
+                  </h3>
+                </div>
+                <span className="text-[11px] font-medium text-[#6B6358]">
+                  Saved on this device
+                </span>
+              </div>
+              <p className="text-[12.5px] text-[#575148]">
+                Hide tabs and cards you don&apos;t use to keep your kitchen workspace calm and clutter-free. Home stays always visible.
+              </p>
+
+              {/* Quick Presets */}
+              <div className="space-y-1.5">
+                <span className="text-[11.5px] font-semibold uppercase tracking-wide text-[#6B6358]">
+                  Quick Presets
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {FEATURE_PRESETS.map((preset) => {
+                    const isMatch = (Object.keys(preset.features) as ToggleableFeature[]).every(
+                      (k) => enabledFeatures[k] === preset.features[k],
+                    );
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onChangeFeatures({ ...preset.features })}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          isMatch
+                            ? 'bg-[#ECFCCB] border-[#4D7C0F] text-[#365314]'
+                            : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#1C1A17] hover:border-[#D0C6B4]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[13px] font-semibold">{preset.label}</span>
+                          {isMatch && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />}
+                        </div>
+                        <span className="block text-[11px] opacity-80 mt-0.5">
+                          {preset.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Individual Module Toggles */}
+              <div className="space-y-2">
+                <span className="text-[11.5px] font-semibold uppercase tracking-wide text-[#6B6358]">
+                  Individual Modules
+                </span>
+                <div className="divide-y divide-[#E4DDD0] rounded-xl border border-[#E4DDD0] bg-[#FAF7F2]/60 overflow-hidden">
+                  {FEATURE_META.map((item) => {
+                    const enabled = enabledFeatures[item.key];
+                    return (
+                      <label
+                        key={item.key}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-[#FAF7F2] transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-medium text-[#1C1A17]">
+                            {item.label}
+                          </div>
+                          <div className="text-[11.5px] text-[#6B6358]">
+                            {item.description}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) =>
+                            onChangeFeatures({
+                              ...enabledFeatures,
+                              [item.key]: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 accent-[#4D7C0F] shrink-0"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
           )}
 
           {/* Gemini API Key Section */}

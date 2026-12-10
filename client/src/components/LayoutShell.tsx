@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AmbientKitchenLayer } from './AmbientKitchenLayer';
 import {
   CalendarDays,
@@ -16,6 +16,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { DEFAULT_ENABLED_FEATURES, type EnabledFeatures } from '../lib/features';
 import type { PantrySummary } from '../types/api';
 
 export type ActiveTab =
@@ -47,6 +48,7 @@ interface LayoutShellProps {
   userEmail?: string | null;
   onSignOut?: () => void;
   ambientEnabled?: boolean;
+  enabledFeatures?: EnabledFeatures;
   rightPanel?: ReactNode;
   children: ReactNode;
 }
@@ -86,9 +88,17 @@ export function LayoutShell({
   userEmail,
   onSignOut,
   ambientEnabled = true,
+  enabledFeatures = DEFAULT_ENABLED_FEATURES,
   rightPanel,
   children,
 }: LayoutShellProps) {
+  const visibleNavItems = useMemo(
+    () =>
+      NAV_ITEMS.filter(
+        (item) => item.key === 'home' || enabledFeatures[item.key],
+      ),
+    [enabledFeatures],
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -126,14 +136,14 @@ export function LayoutShell({
       }
 
       const idx = Number(e.key) - 1;
-      if (idx >= 0 && idx < NAV_ITEMS.length && e.key >= '1' && e.key <= '6') {
+      if (idx >= 0 && idx < visibleNavItems.length && e.key >= '1' && e.key <= '6') {
         e.preventDefault();
-        onTabChange(NAV_ITEMS[idx].key);
+        onTabChange(visibleNavItems[idx].key);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onTabChange]);
+  }, [onTabChange, visibleNavItems]);
 
   function getBadgeCount(tab: ActiveTab): number | null {
     if (tab === 'shop-list' && shopRemainingCount > 0) return shopRemainingCount;
@@ -146,7 +156,7 @@ export function LayoutShell({
       <AmbientKitchenLayer activeTab={activeTab} enabled={ambientEnabled} />
       {/* Single-Row Top Header Navigation */}
       <header className="sticky top-0 z-30 min-h-14 pt-[env(safe-area-inset-top,0px)] bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E4DDD0] px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 lg:gap-3">
-        <div className="flex items-center gap-2 lg:gap-5 min-w-0 flex-1">
+        <div className="flex items-center gap-3.5 md:gap-4 lg:gap-5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => onTabChange('home')}
@@ -160,11 +170,13 @@ export function LayoutShell({
             </span>
           </button>
 
+          <span className="hidden md:block h-5 w-px bg-[#E4DDD0] shrink-0" aria-hidden="true" />
+
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-0.5 lg:gap-1 min-w-0 overflow-x-auto"
           >
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.key;
               const badge = getBadgeCount(item.key);
@@ -343,9 +355,12 @@ export function LayoutShell({
       {/* Mobile Bottom Tab Bar (Safe-area aware for curved screens & home bar) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-md border-t border-[#E4DDD0] shadow-[0_-4px_20px_rgba(28,26,23,0.06)] grid grid-cols-6 gap-1 px-3 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] select-none"
+        style={{
+          gridTemplateColumns: `repeat(${visibleNavItems.length}, minmax(0, 1fr))`,
+        }}
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-md border-t border-[#E4DDD0] shadow-[0_-4px_20px_rgba(28,26,23,0.06)] grid gap-1 px-3 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] select-none"
       >
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.key;
           const badge = getBadgeCount(item.key);

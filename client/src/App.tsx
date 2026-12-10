@@ -66,6 +66,11 @@ import {
   setStoredTheme,
   type ThemeId,
 } from './lib/theme';
+import {
+  loadEnabledFeatures,
+  saveEnabledFeatures,
+  type EnabledFeatures,
+} from './lib/features';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   enqueueOfflineMutation,
@@ -178,6 +183,9 @@ export function App() {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
+  const [enabledFeatures, setEnabledFeatures] = useState<EnabledFeatures>(() =>
+    loadEnabledFeatures(),
+  );
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [syncingWorkspace, setSyncingWorkspace] = useState(false);
 
@@ -1472,14 +1480,6 @@ export function App() {
   }, [flushOfflineQueue]);
 
   useEffect(() => {
-    const TAB_ORDER: ActiveTab[] = [
-      'home',
-      'meal-plan',
-      'cook-now',
-      'pantry',
-      'shop-list',
-      'tasks',
-    ];
     function onKeyDown(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -1492,19 +1492,11 @@ export function App() {
       ) {
         return;
       }
-      if (e.key >= '1' && e.key <= '6') {
-        const nextTab = TAB_ORDER[Number(e.key) - 1];
-        if (nextTab) {
-          e.preventDefault();
-          setActiveTab(nextTab);
-        }
-        return;
-      }
       if ((e.key === 'n' || e.key === 'N') && !e.shiftKey) {
         if (
-          activeTab === 'pantry' ||
-          activeTab === 'shop-list' ||
-          activeTab === 'tasks'
+          (activeTab === 'pantry' && enabledFeatures.pantry) ||
+          (activeTab === 'shop-list' && enabledFeatures['shop-list']) ||
+          (activeTab === 'tasks' && enabledFeatures.tasks)
         ) {
           e.preventDefault();
           window.dispatchEvent(new CustomEvent('osmp:quick-add'));
@@ -1513,7 +1505,21 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab]);
+  }, [activeTab, enabledFeatures]);
+
+  useEffect(() => {
+    if (activeTab !== 'home' && !enabledFeatures[activeTab]) {
+      setActiveTab('home');
+    }
+    if (!enabledFeatures.copilot && copilotOpen) {
+      setCopilotOpen(false);
+    }
+  }, [activeTab, enabledFeatures, copilotOpen]);
+
+  function handleChangeFeatures(next: EnabledFeatures) {
+    setEnabledFeatures(next);
+    saveEnabledFeatures(next);
+  }
   function handleJumpToUseSoon() {
     setActiveTab('pantry');
     setPantryCategory('All');
@@ -1574,34 +1580,37 @@ export function App() {
       userEmail={session?.user?.email ?? null}
       onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
       ambientEnabled={ambientEnabled}
+      enabledFeatures={enabledFeatures}
       rightPanel={
-        <>
-          <FloatingCopilotBubble
-            open={copilotOpen}
-            onOpen={() => setCopilotOpen(true)}
-          />
-          <Suspense fallback={null}>
-            <ChatCopilotPanel
+        enabledFeatures.copilot ? (
+          <>
+            <FloatingCopilotBubble
               open={copilotOpen}
-              messages={chatMessages}
-              mode={chatMode}
-              loading={chatLoading}
-              sending={chatSending}
-              error={chatError}
-              allRecipes={allRecipes}
-              onClose={() => setCopilotOpen(false)}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onSendMessage={handleSendChatMessage}
-              onClearHistory={handleClearChatHistory}
-              onOpenRecipe={(recipe) => {
-                void handleSelectRecipe(recipe);
-              }}
-              onStartCookMode={(recipe) => {
-                void handleStartCookMode(recipe);
-              }}
+              onOpen={() => setCopilotOpen(true)}
             />
-          </Suspense>
-        </>
+            <Suspense fallback={null}>
+              <ChatCopilotPanel
+                open={copilotOpen}
+                messages={chatMessages}
+                mode={chatMode}
+                loading={chatLoading}
+                sending={chatSending}
+                error={chatError}
+                allRecipes={allRecipes}
+                onClose={() => setCopilotOpen(false)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onSendMessage={handleSendChatMessage}
+                onClearHistory={handleClearChatHistory}
+                onOpenRecipe={(recipe) => {
+                  void handleSelectRecipe(recipe);
+                }}
+                onStartCookMode={(recipe) => {
+                  void handleStartCookMode(recipe);
+                }}
+              />
+            </Suspense>
+          </>
+        ) : null
       }
     >
       {/* Non-blocking Personalization Prompt Banner */}
@@ -1658,6 +1667,7 @@ export function App() {
           householdName={activeHousehold?.name}
           loading={pantryLoading || recipesLoading || mealPlanLoading}
           searchQuery={searchQuery}
+          enabledFeatures={enabledFeatures}
           summary={summary}
           pantryItems={pantryItems}
           suggestions={allRecipes}
@@ -1884,8 +1894,10 @@ export function App() {
           reminderSettings={reminderSettings}
           themeId={themeId}
           ambientEnabled={ambientEnabled}
+          enabledFeatures={enabledFeatures}
           onChangeTheme={handleChangeTheme}
           onToggleAmbient={handleToggleAmbient}
+          onChangeFeatures={handleChangeFeatures}
           onClose={() => setSettingsOpen(false)}
           onSaveApiKey={handleSaveApiKey}
           onSaveReminderSettings={handleSaveReminderSettings}

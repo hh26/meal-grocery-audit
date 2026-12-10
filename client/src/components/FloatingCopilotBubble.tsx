@@ -157,14 +157,16 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
     if (!drag) return;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) >= 6) {
+    const threshold = drag.wasDocked ? 12 : 6;
+    if (!drag.moved && Math.hypot(dx, dy) >= threshold) {
       drag.moved = true;
     }
     if (!drag.moved) return;
 
     const size = getBubbleSize(window.innerWidth);
     const maxX = Math.max(0, window.innerWidth - size);
-    const maxY = Math.max(64, window.innerHeight - size - 16);
+    const bottomOffset = window.innerWidth < 768 ? 88 : 20;
+    const maxY = Math.max(64, window.innerHeight - size - bottomOffset);
     const nextX = Math.min(Math.max(0, drag.originX + dx), maxX);
     const nextY = Math.min(Math.max(64, drag.originY + dy), maxY);
 
@@ -183,23 +185,17 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
     if (!drag) return;
 
     try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
     } catch {
       // Ignore if not captured
     }
 
     if (!drag.moved) {
-      if (drag.wasDocked === 'left') {
-        setState((prev) => ({ ...prev, x: 20, docked: null }));
-        return;
-      }
-      if (drag.wasDocked === 'right') {
-        const size = getBubbleSize(window.innerWidth);
-        setState((prev) => ({
-          ...prev,
-          x: Math.max(16, window.innerWidth - size - 20),
-          docked: null,
-        }));
+      if (drag.wasDocked) {
+        // Restore cleanly to default bottom-right position on tap
+        setState(getDefaultBubbleState());
         return;
       }
       onOpen();
@@ -220,30 +216,8 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
     });
   }
 
-  if (state.docked) {
-    const isLeft = state.docked === 'left';
-    return (
-      <button
-        type="button"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onLostPointerCapture={handlePointerUp}
-        aria-label="Restore Kitchen Co-pilot bubble"
-        title="Tap to bring back Co-pilot bubble"
-        style={{ top: `${state.y}px` }}
-        className={`fixed z-40 touch-none select-none h-16 w-7 flex items-center justify-center bg-[#FFFFFF]/80 backdrop-blur-sm border border-[#E4DDD0] shadow-sm hover:bg-[#FFFFFF] transition-colors cursor-pointer ${
-          isLeft ? 'left-0 rounded-r-full border-l-0' : 'right-0 rounded-l-full border-r-0'
-        }`}
-      >
-        <span
-          className="w-1.5 h-9 rounded-full"
-          style={{ backgroundColor: 'var(--accent-primary)' }}
-        />
-      </button>
-    );
-  }
+  const isDocked = Boolean(state.docked) && !dragging;
+  const isLeft = state.docked === 'left';
 
   return (
     <button
@@ -252,15 +226,36 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      onLostPointerCapture={handlePointerUp}
-      aria-label="Open Kitchen Co-pilot"
-      title="Tap to open Co-pilot · Drag anywhere or to screen edge to dock"
-      style={{ left: `${state.x}px`, top: `${state.y}px` }}
-      className={`fixed z-40 touch-none select-none w-12 h-12 md:w-14 md:h-14 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(28,26,23,0.18)] ${
-        dragging ? 'scale-105 cursor-grabbing' : 'cursor-grab transition-transform hover:scale-105'
-      }`}
+      onDoubleClick={() => setState(getDefaultBubbleState())}
+      aria-label={isDocked ? 'Restore Kitchen Co-pilot bubble' : 'Open Kitchen Co-pilot'}
+      title={
+        isDocked
+          ? 'Tap to restore Co-pilot to default position'
+          : 'Tap to open Co-pilot · Drag to move · Double-click to reset position'
+      }
+      style={
+        isDocked
+          ? { top: `${state.y}px`, ...(isLeft ? { left: 0 } : { right: 0 }) }
+          : { left: `${state.x}px`, top: `${state.y}px` }
+      }
+      className={
+        isDocked
+          ? `fixed z-40 touch-none select-none h-16 w-7 flex items-center justify-center bg-[#FFFFFF]/80 backdrop-blur-sm border border-[#E4DDD0] shadow-sm hover:bg-[#FFFFFF] transition-colors cursor-pointer ${
+              isLeft ? 'rounded-r-full border-l-0' : 'rounded-l-full border-r-0'
+            }`
+          : `fixed z-40 touch-none select-none w-12 h-12 md:w-14 md:h-14 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(28,26,23,0.18)] ${
+              dragging ? 'scale-105 cursor-grabbing' : 'cursor-grab transition-transform hover:scale-105'
+            }`
+      }
     >
-      <CopilotHatIcon className="w-12 h-12 md:w-14 md:h-14" />
+      {isDocked ? (
+        <span
+          className="w-1.5 h-9 rounded-full"
+          style={{ backgroundColor: 'var(--accent-primary)' }}
+        />
+      ) : (
+        <CopilotHatIcon className="w-12 h-12 md:w-14 md:h-14" />
+      )}
     </button>
   );
 }
