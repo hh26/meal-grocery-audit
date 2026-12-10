@@ -4,9 +4,22 @@ import { z } from 'zod';
 import type { DbClient } from '../db/dbClient.js';
 import { seedHouseholdData } from '../db/seed.js';
 import { generateUniqueInviteCode, type AuthenticatedRequest } from '../middleware/auth.js';
+import {
+  defaultNameFromEmail,
+  getMemberDirectory,
+  updateMemberDisplayName,
+} from '../services/memberDirectoryService.js';
 
 const createHouseholdSchema = z.object({
   name: z.string().trim().min(2, 'Household name must be at least 2 characters').max(80),
+});
+
+const renameHouseholdSchema = z.object({
+  name: z.string().trim().min(2, 'Household name must be at least 2 characters').max(80),
+});
+
+const memberNameSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(60),
 });
 
 const joinHouseholdSchema = z.object({
@@ -130,6 +143,103 @@ export function createHouseholdsRouter(db: DbClient): Router {
     const nextCode = await generateUniqueInviteCode(db);
     await db.run('UPDATE households SET invite_code = ? WHERE id = ?', [nextCode, householdId]);
     res.json({ id: householdId, invite_code: nextCode });
+  });
+
+  router.patch('/:id', async (req: AuthenticatedRequest, res) => {
+    const householdId = String(req.params.id);
+    const userId = req.user!.id;
+
+    const parsed = renameHouseholdSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid household name', details: parsed.error.flatten() });
+      return;
+    }
+
+    const member = await db.queryOne<{ role: string }>(
+      'SELECT role FROM household_members WHERE household_id = ? AND user_id = ?',
+      [householdId, userId],
+    );
+    if (!member) {
+      res.status(403).json({ error: 'You are not a member of this household' });
+      return;
+    }
+    if (member.role !== 'owner') {
+      res.status(403).json({ error: 'Only the household owner can rename the household' });
+      return;
+    }
+
+    await db.run('UPDATE households SET name = ? WHERE id = ?', [parsed.data.name, householdId]);
+    res.json({ id: householdId, name: parsed.data.name });
+  });
+
+  router.get('/:id/members', async (req: AuthenticatedRequest, res) => {
+    const householdId = String(req.params.id);
+    const userId = req.user!.id;
+
+    const membership = await db.queryOne<{ role: string }>(
+      'SELECT role FROM household_members WHERE household_id = ? AND user_id = ?',
+      [householdId, userId],
+    );
+    if (!membership) {
+      res.status(403).json({ error: 'You are not a member of this household' });
+      return;
+    }
+
+    const rows = await db.queryAll<{
+      user_id: string;
+      role: 'owner' | 'member';
+      joined_at: string;
+    }>(
+      `SELECT user_id, role, joined_at
+       FROM household_members
+       WHERE household_id = ?
+       ORDER BY joined_at ASC`,
+      [householdId],
+    );
+
+    const directory = await getMemberDirectory(db, householdId);
+    const members = rows.map((r) => {
+      const entry = directory[r.user_id];
+      return {
+        user_id: r.user_id,
+        role: r.role,
+        name: entry?.name || defaultNameFromEmail(entry?.email) || r.user_id.slice(0, 8),
+        email: entry?.email ?? null,
+        joined_at: r.joined_at,
+        is_current_user: r.user_id === userId,
+      };
+    });
+
+    res.json({ members });
+  });
+
+  router.patch('/:id/member-name', async (req: AuthenticatedRequest, res) => {
+    const householdId = String(req.params.id);
+    const userId = req.user!.id;
+
+    const parsed = memberNameSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid display name', details: parsed.error.flatten() });
+      return;
+    }
+
+    const membership = await db.queryOne<{ role: string }>(
+      'SELECT role FROM household_members WHERE household_id = ? AND user_id = ?',
+      [householdId, userId],
+    );
+    if (!membership) {
+      res.status(403).json({ error: 'You are not a member of this household' });
+      return;
+    }
+
+    const updated = await updateMemberDisplayName(
+      db,
+      householdId,
+      userId,
+      parsed.data.name,
+      req.user?.email,
+    );
+    res.json({ member: { user_id: userId, ...updated } });
   });
 
   router.delete('/:id', async (req: AuthenticatedRequest, res) => {

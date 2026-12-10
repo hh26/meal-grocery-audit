@@ -299,3 +299,14 @@ export async function updatePrepTask(
   );
   return updated ? mapPrepTaskRow(updated) : null;
 }
+
+export async function clearCompletedPrepTasks(
+  db: DbClient,
+  householdId = 'default-household',
+): Promise<number> {
+  const result = await db.run(
+    'DELETE FROM prep_tasks WHERE household_id = ? AND is_done = 1',
+    [householdId],
+  );
+  return result.changes ?? 0;
+}

@@ -3,10 +3,12 @@ import type { NextFunction, Request, Response } from 'express';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { DbClient } from '../db/dbClient.js';
 import { seedHouseholdData } from '../db/seed.js';
+import { ensureMemberInDirectory } from '../services/memberDirectoryService.js';
 
 export interface AuthUser {
   id: string;
   email?: string;
+  inviteCode?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -55,6 +57,7 @@ async function resolveOrCreateHousehold(
   db: DbClient,
   userId: string,
   requestedHouseholdId?: string,
+  pendingInviteCode?: string,
 ): Promise<{ householdId: string; role: 'owner' | 'member' } | 'forbidden'> {
   const validRequestedId =
     requestedHouseholdId && (db.dialect !== 'postgres' || UUID_RE.test(requestedHouseholdId))
@@ -90,6 +93,24 @@ async function resolveOrCreateHousehold(
     );
     if (recheck) {
       return { householdId: recheck.household_id, role: recheck.role };
+    }
+
+    // If user signed up with an invite code, join that existing household instead of creating a new one
+    if (pendingInviteCode && pendingInviteCode.trim().length >= 4) {
+      const code = pendingInviteCode.trim().toUpperCase();
+      const target = await db.queryOne<{ id: string }>(
+        'SELECT id FROM households WHERE invite_code = ?',
+        [code],
+      );
+      if (target) {
+        await db.run(
+          `INSERT INTO household_members (household_id, user_id, role)
+           VALUES (?, ?, 'member')
+           ON CONFLICT (household_id, user_id) DO NOTHING`,
+          [target.id, userId],
+        );
+        return { householdId: target.id, role: 'member' };
+      }
     }
 
     // First-time user: create a personal household & seed common Indian pantry + recipes
@@ -137,7 +158,11 @@ async function verifySupabaseToken(
     return null;
   }
 
-  const user: AuthUser = { id: data.user.id, email: data.user.email };
+  const metaInvite =
+    typeof data.user.user_metadata?.invite_code === 'string'
+      ? data.user.user_metadata.invite_code.trim()
+      : undefined;
+  const user: AuthUser = { id: data.user.id, email: data.user.email, inviteCode: metaInvite };
   if (tokenCache.size >= 500) {
     const firstKey = tokenCache.keys().next().value;
     if (firstKey) tokenCache.delete(firstKey);
@@ -165,6 +190,10 @@ export function createAuthMiddleware(db: DbClient) {
         typeof req.headers['x-household-id'] === 'string'
           ? req.headers['x-household-id'].trim()
           : undefined;
+      const headerInviteCode =
+        typeof req.headers['x-invite-code'] === 'string'
+          ? req.headers['x-invite-code'].trim()
+          : undefined;
 
       if (supabase) {
         const authHeader = req.headers.authorization;
@@ -189,6 +218,7 @@ export function createAuthMiddleware(db: DbClient) {
           db,
           user.id,
           requestedHouseholdId,
+          headerInviteCode || user.inviteCode,
         );
         if (resolved === 'forbidden') {
           res.status(403).json({ error: 'You do not have access to this household' });
@@ -196,6 +226,7 @@ export function createAuthMiddleware(db: DbClient) {
         }
         req.householdId = resolved.householdId;
         req.householdRole = resolved.role;
+        await ensureMemberInDirectory(db, resolved.householdId, user);
         next();
         return;
       }
@@ -212,6 +243,7 @@ export function createAuthMiddleware(db: DbClient) {
         db,
         testUserId,
         requestedHouseholdId,
+        headerInviteCode,
       );
       if (resolved === 'forbidden') {
         res.status(403).json({ error: 'You do not have access to this household' });
@@ -219,6 +251,7 @@ export function createAuthMiddleware(db: DbClient) {
       }
       req.householdId = resolved.householdId;
       req.householdRole = resolved.role;
+      await ensureMemberInDirectory(db, resolved.householdId, req.user);
       next();
     } catch (err) {
       next(err);

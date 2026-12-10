@@ -40,7 +40,7 @@ export function SettingsModal({
   onSaveApiKey,
   onSaveReminderSettings,
 }: SettingsModalProps) {
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'ai' | 'reminders'>('theme');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'ai' | 'reminders' | 'tips'>('theme');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [keyMessage, setKeyMessage] = useState<string | null>(null);
@@ -177,12 +177,13 @@ export function SettingsModal({
         </div>
 
         {/* Compact Section Tabs */}
-        <div className="flex border-b border-[#E4DDD0] bg-[#FFFFFF] px-4 gap-1">
+        <div className="flex flex-wrap border-b border-[#E4DDD0] bg-[#FFFFFF] px-4 gap-1">
           {(
             [
               { key: 'theme', label: 'Themes & Ambiance' },
               { key: 'ai', label: 'AI Co-pilot' },
               { key: 'reminders', label: 'Reminders' },
+              { key: 'tips', label: 'Tips' },
             ] as const
           ).map((t) => (
             <button
@@ -601,6 +602,52 @@ export function SettingsModal({
                     {pushError}
                   </p>
                 )}
+              </div>
+            </section>
+          )}
+
+          {activeSettingsTab === 'tips' && (
+            <section className="space-y-3 text-[12.5px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] space-y-1">
+                  <div className="font-semibold text-[#1C1A17]">Chat Quick Commands (Offline)</div>
+                  <p className="text-[#575148] leading-relaxed">
+                    Type <code className="font-mono-data">+1kg tomato</code> or{' '}
+                    <code className="font-mono-data">+shampoo</code> to add to Shop List,{' '}
+                    <code className="font-mono-data">/cook</code> or{' '}
+                    <code className="font-mono-data">/breakfast</code> for ideas, and Tamil aliases like{' '}
+                    <em>vengayam, thakkali, keerai</em>.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] space-y-1">
+                  <div className="font-semibold text-[#1C1A17]">Recipes &amp; Cook Mode</div>
+                  <p className="text-[#575148] leading-relaxed">
+                    Use <strong>Basic dish (ingredients only)</strong> for no-step staples,{' '}
+                    <strong>Paste Recipe</strong> to auto-fill WhatsApp text, and{' '}
+                    <strong>+ Shop List</strong> when finishing Cook Mode. Screen stays awake automatically.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] space-y-1">
+                  <div className="font-semibold text-[#1C1A17]">Meal Plan &amp; Batch Prep</div>
+                  <p className="text-[#575148] leading-relaxed">
+                    Flag busy <strong>Quick-Cook Days</strong> inside Regenerate or Preferences, use{' '}
+                    <strong>Copy Day</strong> or <strong>Leftovers</strong> in slots, and tap{' '}
+                    <strong>Generate Prep</strong> for remaining days this week.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] space-y-1">
+                  <div className="font-semibold text-[#1C1A17]">Offline &amp; Keyboard Shortcuts</div>
+                  <p className="text-[#575148] leading-relaxed">
+                    Pantry, Shop List, Tasks &amp; Prep edits queue offline and auto-sync online. Desktop keys:{' '}
+                    <kbd className="px-1 py-0.5 rounded border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[11px]">/</kbd> search,{' '}
+                    <kbd className="px-1 py-0.5 rounded border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[11px]">1</kbd>–
+                    <kbd className="px-1 py-0.5 rounded border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[11px]">6</kbd> switch tabs,{' '}
+                    <kbd className="px-1 py-0.5 rounded border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[11px]">Esc</kbd> close dialogs.
+                  </p>
+                </div>
               </div>
             </section>
           )}

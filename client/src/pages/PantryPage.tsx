@@ -7,6 +7,7 @@ import {
   PackagePlus,
   Plus,
   RefreshCw,
+  ShoppingBag,
   Trash2,
   Upload,
   X,
@@ -170,6 +171,7 @@ interface PantryPageProps {
   onDeleteItem: (id: number) => Promise<void>;
   onBulkDelete?: (ids: number[]) => Promise<void>;
   onStockMasalaDabba: () => Promise<number>;
+  onAddToShopList?: (item: PantryItem) => Promise<void>;
   onRetry: () => void;
   onBulkUpload?: () => void;
 }
@@ -191,6 +193,7 @@ export function PantryPage({
   onDeleteItem,
   onBulkDelete,
   onStockMasalaDabba,
+  onAddToShopList,
   onRetry,
   onBulkUpload,
 }: PantryPageProps) {
@@ -230,6 +233,14 @@ export function PantryPage({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [menuOpen, addOpen]);
+
+  useEffect(() => {
+    function onQuickAdd() {
+      setAddOpen(true);
+    }
+    window.addEventListener('osmp:quick-add', onQuickAdd);
+    return () => window.removeEventListener('osmp:quick-add', onQuickAdd);
+  }, []);
 
   const existingNamesSet = useMemo(
     () => new Set(items.map((i) => i.name.trim().toLowerCase())),
@@ -1088,6 +1099,31 @@ export function PantryPage({
                     </div>
 
                     <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
+                    {onAddToShopList && (item.status === 'low' || item.status === 'out') && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setBusyRowId(item.id);
+                          try {
+                            await onAddToShopList(item);
+                            showToast(`Added ${item.name} to Shop list`, 'success');
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error ? err.message : 'Could not add to Shop list.',
+                              'error',
+                            );
+                          } finally {
+                            setBusyRowId(null);
+                          }
+                        }}
+                        title="Add to Shopping List"
+                        className="h-10 sm:h-7 px-2.5 rounded-md border border-[#BEF264] bg-[#ECFCCB] hover:bg-[#D9F99D] text-[#365314] text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                      >
+                        <ShoppingBag className="w-3 h-3" strokeWidth={1.75} />
+                        <span className="hidden sm:inline">+ Shop</span>
+                      </button>
+                    )}
 
                     {/* Segmented Plenty / Low / Out Buttons */}
                     <div

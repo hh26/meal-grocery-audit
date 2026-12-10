@@ -225,6 +225,78 @@ describe('OneStopMealPrep V5 — Chat API (Offline Fallback)', () => {
     assert.equal(mutated.mealPlan, true);
   });
 
+  it('POST /api/chat swaps two meal plan slots with each other', async () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+
+    await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap Tue dinner to Dal Tadka' })
+      .expect(200);
+
+    await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap Thu lunch to Lemon Rice' })
+      .expect(200);
+
+    const swapRes = await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap Tue dinner with Thu lunch' })
+      .expect(200);
+
+    assert.equal(swapRes.body.mutated?.mealPlan, true);
+    assert.match(swapRes.body.reply?.content ?? '', /Swapped \*\*Tue dinner\*\*/i);
+
+    const planRes = await request(instance.app).get('/api/meal-plan').expect(200);
+    const slots = planRes.body.slots as Array<{
+      day_of_week: string;
+      meal_type: string;
+      recipe?: { title: string } | null;
+      custom_title?: string | null;
+    }>;
+    const tueDinner = slots.find((s) => s.day_of_week === 'Tue' && s.meal_type === 'dinner');
+    const thuLunch = slots.find((s) => s.day_of_week === 'Thu' && s.meal_type === 'lunch');
+    assert.match(tueDinner?.recipe?.title ?? tueDinner?.custom_title ?? '', /Lemon Rice/i);
+    assert.match(thuLunch?.recipe?.title ?? thuLunch?.custom_title ?? '', /Dal Tadka/i);
+
+    // Also handle day typos and omitted second meal type (defaults to same meal type)
+    const implicitRes = await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap monday lunch with tueday' })
+      .expect(200);
+    assert.equal(implicitRes.body.mutated?.mealPlan, true);
+    assert.match(implicitRes.body.reply?.content ?? '', /Swapped \*\*Mon lunch\*\* .* \*\*Tue lunch\*\*/i);
+
+    // Also handle meal-first phrasing: "swap breakfast in monday to tuesday"
+    await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap Mon breakfast to Poha' })
+      .expect(200);
+    await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap Tue breakfast to Upma' })
+      .expect(200);
+
+    const mealFirstRes = await request(instance.app)
+      .post('/api/chat')
+      .send({ message: 'swap breakfast in monday to tuesday' })
+      .expect(200);
+    assert.equal(mealFirstRes.body.mutated?.mealPlan, true);
+    assert.match(mealFirstRes.body.reply?.content ?? '', /Swapped \*\*Mon breakfast\*\* .* \*\*Tue breakfast\*\*/i);
+
+    const afterBfPlan = await request(instance.app).get('/api/meal-plan').expect(200);
+    const bfSlots = afterBfPlan.body.slots as Array<{
+      day_of_week: string;
+      meal_type: string;
+      recipe?: { title: string } | null;
+      custom_title?: string | null;
+    }>;
+    const monBf = bfSlots.find((s) => s.day_of_week === 'Mon' && s.meal_type === 'breakfast');
+    const tueBf = bfSlots.find((s) => s.day_of_week === 'Tue' && s.meal_type === 'breakfast');
+    assert.match(monBf?.recipe?.title ?? monBf?.custom_title ?? '', /Upma/i);
+    assert.match(tueBf?.recipe?.title ?? tueBf?.custom_title ?? '', /Poha/i);
+  });
+
   it('GET /api/chat returns messages array', async () => {
     const res = await request(instance.app).get('/api/chat').expect(200);
     assert.ok(Array.isArray(res.body.messages));

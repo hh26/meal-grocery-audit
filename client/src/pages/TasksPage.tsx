@@ -4,15 +4,19 @@ import {
   Check,
   Clock,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Repeat,
   Sparkles,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
+import { CalendarPopover } from '../components/CalendarPopover';
 import { SelectField } from '../components/SelectField';
 import { useToast } from '../components/ToastProvider';
+import type { HouseholdMember } from '../lib/api';
 import { getLocalDateIso } from '../utils/date';
 import type {
   CreateHouseholdTaskInput,
@@ -33,6 +37,7 @@ type TasksFilterKey =
 interface TasksPageProps {
   householdTasks: HouseholdTask[];
   prepTasks: PrepTask[];
+  members?: HouseholdMember[];
   loading: boolean;
   error: string | null;
   searchQuery: string;
@@ -42,6 +47,7 @@ interface TasksPageProps {
   onBulkDeleteTasks: (ids: number[]) => Promise<void>;
   onGeneratePrepPlan: () => Promise<void>;
   onTogglePrepTask: (id: number, isDone: boolean) => Promise<void>;
+  onClearCompletedPrepTasks?: () => Promise<void>;
   onOpenRecipeByTitle: (title: string) => void;
   onRetry: () => void;
 }
@@ -71,9 +77,17 @@ function formatTime12h(hhmm: string): string {
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
+function getWeekendIso(): string {
+  const now = new Date();
+  const day = now.getDay();
+  const daysUntilSat = day === 6 ? 0 : day === 0 ? 6 : 6 - day;
+  return getLocalDateIso(daysUntilSat);
+}
+
 export function TasksPage({
   householdTasks,
   prepTasks,
+  members = [],
   loading,
   error,
   searchQuery,
@@ -83,16 +97,21 @@ export function TasksPage({
   onBulkDeleteTasks,
   onGeneratePrepPlan,
   onTogglePrepTask,
+  onClearCompletedPrepTasks,
   onOpenRecipeByTitle,
   onRetry,
 }: TasksPageProps) {
   const [filter, setFilter] = useState<TasksFilterKey>('active');
+  const [memberFilter, setMemberFilter] = useState<string>('all');
   const [addOpen, setAddOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<TaskCategory>('Chores');
   const [dueDate, setDueDate] = useState<string>(getLocalDateIso());
   const [dueTime, setDueTime] = useState<string>('');
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('none');
+  const [assignedTo, setAssignedTo] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -101,7 +120,10 @@ export function TasksPage({
   const { showToast } = useToast();
 
   useEffect(() => {
-    if (!addOpen) return;
+    if (!addOpen) {
+      setDatePickerOpen(false);
+      return;
+    }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') setAddOpen(false);
     }
@@ -109,8 +131,18 @@ export function TasksPage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [addOpen]);
 
+  useEffect(() => {
+    function onQuickAdd() {
+      openAddModal();
+    }
+    window.addEventListener('osmp:quick-add', onQuickAdd);
+    return () => window.removeEventListener('osmp:quick-add', onQuickAdd);
+  }, []);
+
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [busyPrepId, setBusyPrepId] = useState<number | null>(null);
+  const [justCompletedTaskId, setJustCompletedTaskId] = useState<number | null>(null);
+  const [justCompletedPrepId, setJustCompletedPrepId] = useState<number | null>(null);
   const [generatingPrep, setGeneratingPrep] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -120,31 +152,44 @@ export function TasksPage({
   const q = searchQuery.trim().toLowerCase();
 
   const filteredHouseholdTasks = useMemo(() => {
-    return householdTasks.filter((t) => {
+    const list = householdTasks.filter((t) => {
       if (q) {
         const hay = `${t.title} ${t.category} ${t.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
+      if (memberFilter === 'unassigned' && t.assigned_to) return false;
+      if (memberFilter !== 'all' && memberFilter !== 'unassigned' && t.assigned_to !== memberFilter) {
+        return false;
+      }
       if (filter === 'meal-prep') return false;
       if (filter === 'completed') return t.is_done;
-      if (t.is_done) return false;
       if (filter === 'due-today') return Boolean(t.due_date && t.due_date <= today);
       if (filter === 'upcoming') return !t.due_date || t.due_date > today;
       return true;
     });
-  }, [householdTasks, filter, q, today]);
+    return [...list].sort((a, b) => Number(a.is_done) - Number(b.is_done));
+  }, [householdTasks, filter, memberFilter, q, today]);
+
+  const completedHouseholdIds = useMemo(
+    () => householdTasks.filter((t) => t.is_done).map((t) => t.id),
+    [householdTasks],
+  );
+  const completedPrepCount = useMemo(
+    () => prepTasks.filter((p) => p.is_done).length,
+    [prepTasks],
+  );
 
   const filteredPrepTasks = useMemo(() => {
-    return prepTasks.filter((p) => {
+    const list = prepTasks.filter((p) => {
       if (q) {
         const hay = `${p.title} ${p.category} ${p.linked_recipes.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (filter === 'due-today' || filter === 'upcoming') return false;
       if (filter === 'completed') return p.is_done;
-      if (filter === 'active') return !p.is_done;
       return true;
     });
+    return [...list].sort((a, b) => Number(a.is_done) - Number(b.is_done));
   }, [prepTasks, filter, q]);
 
   const counts = useMemo(() => {
@@ -168,6 +213,32 @@ export function TasksPage({
     };
   }, [householdTasks, prepTasks, today]);
 
+  function openAddModal() {
+    setEditingTaskId(null);
+    setTitle('');
+    setCategory('Chores');
+    setDueDate(getLocalDateIso());
+    setDueTime('');
+    setRecurrence('none');
+    setAssignedTo('');
+    setNotes('');
+    setFormError(null);
+    setAddOpen(true);
+  }
+
+  function openEditModal(task: HouseholdTask) {
+    setEditingTaskId(task.id);
+    setTitle(task.title);
+    setCategory(task.category);
+    setDueDate(task.due_date ?? '');
+    setDueTime(task.due_time ?? '');
+    setRecurrence(task.recurrence);
+    setAssignedTo(task.assigned_to ?? '');
+    setNotes(task.notes ?? '');
+    setFormError(null);
+    setAddOpen(true);
+  }
+
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
@@ -177,30 +248,47 @@ export function TasksPage({
     setCreating(true);
     setFormError(null);
     try {
-      await onCreateTask({
+      const assignedMember = members.find((m) => m.user_id === assignedTo);
+      const payload = {
         title: title.trim(),
         category,
         due_date: dueDate || null,
         due_time: dueTime || null,
         recurrence,
         notes: notes.trim(),
-      });
+        assigned_to: assignedMember ? assignedMember.user_id : null,
+        assigned_to_name: assignedMember ? assignedMember.name : null,
+      };
+      if (editingTaskId !== null) {
+        await onUpdateTask(editingTaskId, payload);
+      } else {
+        await onCreateTask(payload);
+      }
+      setEditingTaskId(null);
       setTitle('');
       setNotes('');
       setDueTime('');
       setRecurrence('none');
+      setAssignedTo('');
       setAddOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not create task.');
+      setFormError(err instanceof Error ? err.message : 'Could not save task.');
     } finally {
       setCreating(false);
     }
   }
 
   async function handleToggleHouseholdTask(task: HouseholdTask) {
+    const nextDone = !task.is_done;
     setBusyTaskId(task.id);
+    if (nextDone) {
+      setJustCompletedTaskId(task.id);
+      window.setTimeout(() => {
+        setJustCompletedTaskId((prev) => (prev === task.id ? null : prev));
+      }, 650);
+    }
     try {
-      await onUpdateTask(task.id, { is_done: !task.is_done });
+      await onUpdateTask(task.id, { is_done: nextDone });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not update task.', 'error');
     } finally {
@@ -225,9 +313,16 @@ export function TasksPage({
   }
 
   async function handleTogglePrep(task: PrepTask) {
+    const nextDone = !task.is_done;
     setBusyPrepId(task.id);
+    if (nextDone) {
+      setJustCompletedPrepId(task.id);
+      window.setTimeout(() => {
+        setJustCompletedPrepId((prev) => (prev === task.id ? null : prev));
+      }, 650);
+    }
     try {
-      await onTogglePrepTask(task.id, !task.is_done);
+      await onTogglePrepTask(task.id, nextDone);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not update prep task.', 'error');
     } finally {
@@ -260,6 +355,37 @@ export function TasksPage({
     }
   }
 
+  async function handleClearCompleted() {
+    if (completedHouseholdIds.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      await onBulkDeleteTasks(completedHouseholdIds);
+      showToast(
+        `Cleared ${completedHouseholdIds.length} completed task${completedHouseholdIds.length === 1 ? '' : 's'}.`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not clear completed tasks.', 'error');
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
+
+  async function handleQuickReschedule(task: HouseholdTask, nextDate: string) {
+    setBusyTaskId(task.id);
+    try {
+      await onUpdateTask(task.id, { due_date: nextDate });
+      showToast(
+        `Rescheduled "${task.title}" to ${nextDate === today ? 'Today' : nextDate === getLocalDateIso(1) ? 'Tomorrow' : nextDate}.`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not reschedule task.', 'error');
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -274,22 +400,6 @@ export function TasksPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {householdTasks.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectMode((prev) => !prev);
-                setSelectedIds(new Set());
-              }}
-              className={`h-10 sm:h-9 px-3 rounded-lg border text-[13px] font-medium transition-colors ${
-                selectMode
-                  ? 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
-                  : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:border-[#D0C6B4]'
-              }`}
-            >
-              {selectMode ? 'Cancel Select' : 'Select'}
-            </button>
-          )}
           <button
             type="button"
             disabled={generatingPrep}
@@ -305,7 +415,7 @@ export function TasksPage({
           </button>
           <button
             type="button"
-            onClick={() => setAddOpen(true)}
+            onClick={openAddModal}
             className="h-10 sm:h-9 px-3.5 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-4 h-4" strokeWidth={1.75} />
@@ -342,6 +452,34 @@ export function TasksPage({
           );
         })}
       </div>
+
+      {/* Member Filter Pills */}
+      {members.length > 0 && filter !== 'meal-prep' && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11.5px] font-medium text-[#6B6358] mr-1">Member:</span>
+          {[
+            { value: 'all', label: 'All' },
+            { value: 'unassigned', label: 'Unassigned' },
+            ...members.map((m) => ({ value: m.user_id, label: m.name })),
+          ].map((pill) => {
+            const active = memberFilter === pill.value;
+            return (
+              <button
+                key={pill.value}
+                type="button"
+                onClick={() => setMemberFilter(pill.value)}
+                className={`h-7 px-2.5 rounded-full text-[11.5px] font-medium border transition-colors ${
+                  active
+                    ? 'bg-[#ECFCCB] border-[#BEF264] text-[#365314]'
+                    : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:border-[#D0C6B4]'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {selectMode && selectedIds.size > 0 && (
         <div className="rounded-xl bg-[#FEE2E2]/60 border border-[#FCA5A5] px-4 py-2.5 flex items-center justify-between gap-3">
@@ -387,13 +525,43 @@ export function TasksPage({
           {/* Household Tasks Section */}
           {filter !== 'meal-prep' && (
             <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
-              <div className="px-4 sm:px-5 py-3 bg-[#F2ECE1]/70 border-b border-[#E4DDD0] flex items-center justify-between">
-                <h2 className="font-display font-semibold text-[15px] text-[#1C1A17]">
-                  Household Tasks
-                </h2>
-                <span className="font-mono-data text-[12px] text-[#6B6358]">
-                  {filteredHouseholdTasks.length}
-                </span>
+              <div className="px-4 sm:px-5 py-3 bg-[#F2ECE1]/70 border-b border-[#E4DDD0] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display font-semibold text-[15px] text-[#1C1A17]">
+                    Household Tasks
+                  </h2>
+                  <span className="font-mono-data text-[12px] text-[#6B6358]">
+                    {filteredHouseholdTasks.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {completedHouseholdIds.length > 0 && !selectMode && (
+                    <button
+                      type="button"
+                      disabled={bulkDeleting}
+                      onClick={() => void handleClearCompleted()}
+                      className="h-7 px-2.5 rounded-md border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[11.5px] font-medium text-[#575148] transition-colors disabled:opacity-60"
+                    >
+                      Clear completed ({completedHouseholdIds.length})
+                    </button>
+                  )}
+                  {filteredHouseholdTasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectMode((prev) => !prev);
+                        setSelectedIds(new Set());
+                      }}
+                      className={`h-7 px-2.5 rounded-md border text-[11.5px] font-medium transition-colors ${
+                        selectMode
+                          ? 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+                          : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:border-[#D0C6B4]'
+                      }`}
+                    >
+                      {selectMode ? 'Cancel' : 'Bulk Delete'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {filteredHouseholdTasks.length === 0 ? (
@@ -410,7 +578,13 @@ export function TasksPage({
                     return (
                       <li
                         key={task.id}
-                        className="px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3 hover:bg-[#FAF7F2]/60 transition-colors"
+                        className={`px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3 transition-all duration-300 ${
+                          justCompletedTaskId === task.id
+                            ? 'bg-[#ECFCCB]/60 scale-[0.99]'
+                            : task.is_done
+                              ? 'opacity-70 hover:bg-[#FAF7F2]/60'
+                              : 'hover:bg-[#FAF7F2]/60'
+                        }`}
                       >
                         <div className="flex items-start gap-3 min-w-0 flex-1">
                           {selectMode ? (
@@ -447,7 +621,12 @@ export function TasksPage({
                               {isBusy ? (
                                 <Loader2 className="w-3 h-3 animate-spin" />
                               ) : (
-                                task.is_done && <Check className="w-3.5 h-3.5" strokeWidth={2.25} />
+                                task.is_done && (
+                                  <Check
+                                    className={`w-3.5 h-3.5 ${justCompletedTaskId === task.id ? 'animate-pop-in' : ''}`}
+                                    strokeWidth={2.25}
+                                  />
+                                )
                               )}
                             </button>
                           )}
@@ -468,6 +647,12 @@ export function TasksPage({
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#ECFCCB] text-[#365314] text-[11px] font-medium">
                                   <Repeat className="w-3 h-3" strokeWidth={1.75} />
                                   {task.recurrence}
+                                </span>
+                              )}
+                              {task.assigned_to_name && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] text-[#4D7C0F] text-[11px] font-medium">
+                                  <User className="w-3 h-3" strokeWidth={1.75} />
+                                  @{task.assigned_to_name}
                                 </span>
                               )}
                               {task.due_date && (
@@ -497,27 +682,59 @@ export function TasksPage({
                         </div>
 
                         {!selectMode && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleDeleteSingle(task.id)}
-                            aria-label={
-                              confirmDeleteId === task.id
-                                ? `Confirm delete ${task.title}`
-                                : `Delete ${task.title}`
-                            }
-                            className={`h-9 sm:h-8 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-50 transition-colors ${
-                              confirmDeleteId === task.id
-                                ? 'px-2.5 bg-[#B91C1C] text-[#FAF7F2] text-[12px] font-medium'
-                                : 'w-9 sm:w-8 text-[#6B6358] hover:text-[#B91C1C] hover:bg-[#FEE2E2]/40'
-                            }`}
-                          >
-                            {confirmDeleteId === task.id ? (
-                              <span>Delete?</span>
-                            ) : (
-                              <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!task.is_done && (isOverdue || !task.due_date) && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleQuickReschedule(task, today)}
+                                className="hidden sm:inline-flex h-7 px-2 rounded-md border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[11px] font-medium text-[#575148] hover:text-[#365314] transition-colors"
+                              >
+                                Today
+                              </button>
                             )}
-                          </button>
+                            {!task.is_done && isDueToday && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleQuickReschedule(task, getLocalDateIso(1))}
+                                className="hidden sm:inline-flex h-7 px-2 rounded-md border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[11px] font-medium text-[#575148] hover:text-[#365314] transition-colors"
+                              >
+                                Tomorrow
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openEditModal(task)}
+                              aria-label={`Edit ${task.title}`}
+                              title="Edit task"
+                              className="w-9 sm:w-8 h-9 sm:h-8 rounded-lg flex items-center justify-center text-[#6B6358] hover:text-[#1C1A17] hover:bg-[#FAF7F2] disabled:opacity-50 transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" strokeWidth={1.75} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDeleteSingle(task.id)}
+                              aria-label={
+                                confirmDeleteId === task.id
+                                  ? `Confirm delete ${task.title}`
+                                  : `Delete ${task.title}`
+                              }
+                              className={`h-9 sm:h-8 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-50 transition-colors ${
+                                confirmDeleteId === task.id
+                                  ? 'px-2.5 bg-[#B91C1C] text-[#FAF7F2] text-[12px] font-medium'
+                                  : 'w-9 sm:w-8 text-[#6B6358] hover:text-[#B91C1C] hover:bg-[#FEE2E2]/40'
+                              }`}
+                            >
+                              {confirmDeleteId === task.id ? (
+                                <span>Delete?</span>
+                              ) : (
+                                <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                              )}
+                            </button>
+                          </div>
                         )}
                       </li>
                     );
@@ -530,13 +747,37 @@ export function TasksPage({
           {/* Batch Meal Prep Section */}
           {(filter === 'active' || filter === 'meal-prep' || filter === 'completed') && (
             <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden shadow-[0_1px_6px_rgba(28,26,23,0.04)]">
-              <div className="px-4 sm:px-5 py-3 bg-[#F2ECE1]/70 border-b border-[#E4DDD0] flex items-center justify-between">
-                <h2 className="font-display font-semibold text-[15px] text-[#1C1A17]">
-                  Batch Meal Prep
-                </h2>
-                <span className="font-mono-data text-[12px] text-[#6B6358]">
-                  {filteredPrepTasks.length}
-                </span>
+              <div className="px-4 sm:px-5 py-3 bg-[#F2ECE1]/70 border-b border-[#E4DDD0] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display font-semibold text-[15px] text-[#1C1A17]">
+                    Batch Meal Prep
+                  </h2>
+                  <span className="font-mono-data text-[12px] text-[#6B6358]">
+                    {filteredPrepTasks.length}
+                  </span>
+                </div>
+                {completedPrepCount > 0 && onClearCompletedPrepTasks && (
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={async () => {
+                      setBulkDeleting(true);
+                      try {
+                        await onClearCompletedPrepTasks();
+                      } catch (err) {
+                        showToast(
+                          err instanceof Error ? err.message : 'Could not clear completed prep tasks.',
+                          'error',
+                        );
+                      } finally {
+                        setBulkDeleting(false);
+                      }
+                    }}
+                    className="h-7 px-2.5 rounded-md border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[11.5px] font-medium text-[#575148] transition-colors disabled:opacity-60"
+                  >
+                    Clear completed ({completedPrepCount})
+                  </button>
+                )}
               </div>
 
               {filteredPrepTasks.length === 0 ? (
@@ -550,7 +791,13 @@ export function TasksPage({
                     return (
                       <li
                         key={task.id}
-                        className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF7F2]/60 transition-colors"
+                        className={`px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all duration-300 ${
+                          justCompletedPrepId === task.id
+                            ? 'bg-[#ECFCCB]/60 scale-[0.99]'
+                            : task.is_done
+                              ? 'opacity-70 hover:bg-[#FAF7F2]/60'
+                              : 'hover:bg-[#FAF7F2]/60'
+                        }`}
                       >
                         <div className="flex items-start gap-3 min-w-0 flex-1">
                           <button
@@ -571,7 +818,12 @@ export function TasksPage({
                             {isBusy ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
-                              task.is_done && <Check className="w-3.5 h-3.5" strokeWidth={2.25} />
+                              task.is_done && (
+                                <Check
+                                  className={`w-3.5 h-3.5 ${justCompletedPrepId === task.id ? 'animate-pop-in' : ''}`}
+                                  strokeWidth={2.25}
+                                />
+                              )
                             )}
                           </button>
 
@@ -635,10 +887,10 @@ export function TasksPage({
             if (e.target === e.currentTarget) setAddOpen(false);
           }}
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-xl overflow-hidden">
-            <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between">
+          <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border border-[#E4DDD0] shadow-xl overflow-visible">
+            <div className="px-5 py-4 rounded-t-2xl bg-[#FAF7F2] border-b border-[#E4DDD0] flex items-center justify-between">
               <h2 id="add-task-title" className="font-display font-semibold text-[18px] text-[#1C1A17]">
-                Add Household Task
+                {editingTaskId !== null ? 'Edit Household Task' : 'Add Household Task'}
               </h2>
               <button
                 type="button"
@@ -707,6 +959,10 @@ export function TasksPage({
                         getDate: () => getLocalDateIso(1),
                       },
                       {
+                        label: 'Weekend',
+                        getDate: () => getWeekendIso(),
+                      },
+                      {
                         label: 'Next Week',
                         getDate: () => getLocalDateIso(7),
                       },
@@ -741,20 +997,33 @@ export function TasksPage({
                       type="date"
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
-                      onClick={() => dateInputRef.current?.showPicker?.()}
+                      onClick={() => {
+                        try {
+                          dateInputRef.current?.showPicker?.();
+                        } catch {
+                          setDatePickerOpen(true);
+                        }
+                      }}
                       className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#FAF7F2] border border-[#D0C6B4] text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none cursor-pointer"
                     />
                     <button
                       type="button"
                       onClick={() => {
-                        dateInputRef.current?.focus();
-                        dateInputRef.current?.showPicker?.();
+                        setDatePickerOpen((prev) => !prev);
                       }}
                       aria-label="Open date picker"
+                      aria-expanded={datePickerOpen}
                       className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md hover:bg-[#E4DDD0]/50 flex items-center justify-center text-[#575148]"
                     >
                       <Calendar className="w-4 h-4" strokeWidth={1.75} />
                     </button>
+                    {datePickerOpen && (
+                      <CalendarPopover
+                        value={dueDate}
+                        onChange={(nextDate) => setDueDate(nextDate)}
+                        onClose={() => setDatePickerOpen(false)}
+                      />
+                    )}
                   </div>
 
                   <div>
@@ -771,6 +1040,26 @@ export function TasksPage({
                   Leave time blank to get notified at 9:00 AM on the due date.
                 </p>
               </div>
+
+              {members.length > 0 && (
+                <div>
+                  <label className="block text-[12.5px] font-medium text-[#575148] mb-1">
+                    Tag Member (optional)
+                  </label>
+                  <SelectField
+                    value={assignedTo}
+                    onChange={setAssignedTo}
+                    options={[
+                      { value: '', label: 'Unassigned (Anyone)' },
+                      ...members.map((m) => ({
+                        value: m.user_id,
+                        label: m.is_current_user ? `${m.name} (You)` : m.name,
+                      })),
+                    ]}
+                    ariaLabel="Assign task to household member"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-[12.5px] font-medium text-[#575148] mb-1">

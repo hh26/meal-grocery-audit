@@ -226,4 +226,87 @@ describe('OneStopMealPrep — Bootstrap & Offline Chat Quick Commands', () => {
       );
     }
   });
+
+  it('supports household rename, join-on-signup via X-Invite-Code, member listing, and task member tagging', async () => {
+    const ownerBoot = await request(instance.app)
+      .get('/api/bootstrap')
+      .set('x-test-user-id', 'hh-owner-1')
+      .expect(200);
+    const householdId = ownerBoot.body.activeHouseholdId as string;
+    const inviteCode = ownerBoot.body.households[0].invite_code as string;
+
+    // Owner can rename household
+    const renameRes = await request(instance.app)
+      .patch(`/api/households/${householdId}`)
+      .set('x-test-user-id', 'hh-owner-1')
+      .set('x-household-id', householdId)
+      .send({ name: 'Sharma Kitchen' })
+      .expect(200);
+    assert.equal(renameRes.body.name, 'Sharma Kitchen');
+
+    // New user joins directly via X-Invite-Code on first request instead of creating "My Kitchen"
+    const joinBoot = await request(instance.app)
+      .get('/api/bootstrap')
+      .set('x-test-user-id', 'hh-member-2')
+      .set('x-invite-code', inviteCode)
+      .expect(200);
+    assert.equal(joinBoot.body.activeHouseholdId, householdId);
+    assert.equal(joinBoot.body.households.length, 1);
+    assert.equal(joinBoot.body.households[0].name, 'Sharma Kitchen');
+    assert.equal(joinBoot.body.households[0].role, 'member');
+
+    // Non-owner cannot rename household
+    await request(instance.app)
+      .patch(`/api/households/${householdId}`)
+      .set('x-test-user-id', 'hh-member-2')
+      .set('x-household-id', householdId)
+      .send({ name: 'Hijacked' })
+      .expect(403);
+
+    // Member updates their own display name
+    await request(instance.app)
+      .patch(`/api/households/${householdId}/member-name`)
+      .set('x-test-user-id', 'hh-member-2')
+      .set('x-household-id', householdId)
+      .send({ name: 'Priya' })
+      .expect(200);
+
+    // Members list returns both owner and Priya
+    const membersRes = await request(instance.app)
+      .get(`/api/households/${householdId}/members`)
+      .set('x-test-user-id', 'hh-owner-1')
+      .set('x-household-id', householdId)
+      .expect(200);
+    assert.equal(membersRes.body.members.length, 2);
+    const priya = (membersRes.body.members as Array<{ user_id: string; name: string }>).find(
+      (m) => m.user_id === 'hh-member-2',
+    );
+    assert.equal(priya?.name, 'Priya');
+
+    // Tag recurring task to Priya and verify assignee persists & carries over
+    const createTaskRes = await request(instance.app)
+      .post('/api/tasks')
+      .set('x-test-user-id', 'hh-owner-1')
+      .set('x-household-id', householdId)
+      .send({
+        title: 'Buy milk',
+        category: 'Errands',
+        due_date: '2026-12-10',
+        recurrence: 'daily',
+        assigned_to: 'hh-member-2',
+        assigned_to_name: 'Priya',
+      })
+      .expect(201);
+    assert.equal(createTaskRes.body.task.assigned_to, 'hh-member-2');
+    assert.equal(createTaskRes.body.task.assigned_to_name, 'Priya');
+
+    const completeRes = await request(instance.app)
+      .patch(`/api/tasks/${createTaskRes.body.task.id}`)
+      .set('x-test-user-id', 'hh-owner-1')
+      .set('x-household-id', householdId)
+      .send({ is_done: true })
+      .expect(200);
+    assert.equal(completeRes.body.nextTask?.assigned_to, 'hh-member-2');
+    assert.equal(completeRes.body.nextTask?.assigned_to_name, 'Priya');
+  });
 });

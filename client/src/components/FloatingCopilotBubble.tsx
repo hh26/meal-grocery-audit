@@ -8,16 +8,21 @@ interface BubbleState {
 }
 
 const STORAGE_KEY = 'onestopmealprep:copilotBubbleState';
-const BUBBLE_SIZE = 48;
+const MOBILE_BUBBLE_SIZE = 48;
+const DESKTOP_BUBBLE_SIZE = 56;
 const EDGE_SNAP_PX = 24;
 
-export function CopilotHatIcon({ className = 'w-12 h-12' }: { className?: string }) {
+function getBubbleSize(viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280): number {
+  return viewportWidth >= 768 ? DESKTOP_BUBBLE_SIZE : MOBILE_BUBBLE_SIZE;
+}
+
+export function CopilotHatIcon({ className = 'w-12 h-12 md:w-14 md:h-14' }: { className?: string }) {
   return (
     <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
       <path
         d="M12 29c-4.5 0-8-3.4-8-7.8 0-3.8 2.7-7 6.3-7.6C11.6 8.6 17.2 5 24 5s12.4 3.6 13.7 8.6c3.6.6 6.3 3.8 6.3 7.6 0 4.4-3.5 7.8-8 7.8H12z"
-        fill="rgba(250, 247, 242, 0.88)"
-        stroke="#4D7C0F"
+        fill="var(--bg-surface)"
+        stroke="var(--accent-primary)"
         strokeWidth="2.4"
         strokeLinejoin="round"
       />
@@ -27,13 +32,13 @@ export function CopilotHatIcon({ className = 'w-12 h-12' }: { className?: string
         width="24"
         height="11"
         rx="3"
-        fill="rgba(236, 252, 203, 0.9)"
-        stroke="#4D7C0F"
+        fill="var(--accent-soft)"
+        stroke="var(--accent-primary)"
         strokeWidth="2.4"
       />
       <path
         d="M19 34.5h10M18 16v7M24 14v9M30 16v7"
-        stroke="#4D7C0F"
+        stroke="var(--accent-primary)"
         strokeWidth="2"
         strokeLinecap="round"
       />
@@ -45,17 +50,19 @@ function getDefaultBubbleState(): BubbleState {
   if (typeof window === 'undefined') {
     return { x: 300, y: 500, viewportW: 1280, docked: null };
   }
+  const size = getBubbleSize(window.innerWidth);
   return {
-    x: Math.max(16, window.innerWidth - BUBBLE_SIZE - 20),
-    y: Math.max(72, window.innerHeight - BUBBLE_SIZE - 88),
+    x: Math.max(16, window.innerWidth - size - 20),
+    y: Math.max(72, window.innerHeight - size - 88),
     viewportW: window.innerWidth,
     docked: null,
   };
 }
 
 function adaptBubbleToViewport(saved: Partial<BubbleState>, w: number, h: number): BubbleState {
-  const fallbackX = Math.max(16, w - BUBBLE_SIZE - 20);
-  const fallbackY = Math.max(72, h - BUBBLE_SIZE - 88);
+  const size = getBubbleSize(w);
+  const fallbackX = Math.max(16, w - size - 20);
+  const fallbackY = Math.max(72, h - size - 88);
   const rawX = typeof saved.x === 'number' && Number.isFinite(saved.x) ? saved.x : fallbackX;
   const rawY = typeof saved.y === 'number' && Number.isFinite(saved.y) ? saved.y : fallbackY;
   const docked = saved.docked === 'left' || saved.docked === 'right' ? saved.docked : null;
@@ -64,13 +71,13 @@ function adaptBubbleToViewport(saved: Partial<BubbleState>, w: number, h: number
   // If viewport width changed significantly (e.g. mobile 390 -> desktop 1280), keep right/left side anchoring
   let nextX = rawX;
   if (!docked && Math.abs(prevW - w) > 120) {
-    const wasRightHalf = rawX + BUBBLE_SIZE / 2 >= prevW / 2;
-    nextX = wasRightHalf ? Math.max(16, w - BUBBLE_SIZE - 20) : 20;
+    const wasRightHalf = rawX + size / 2 >= prevW / 2;
+    nextX = wasRightHalf ? Math.max(16, w - size - 20) : 20;
   }
 
   return {
-    x: Math.min(Math.max(8, nextX), Math.max(8, w - BUBBLE_SIZE - 8)),
-    y: Math.min(Math.max(64, rawY), Math.max(64, h - BUBBLE_SIZE - 88)),
+    x: Math.min(Math.max(8, nextX), Math.max(8, w - size - 8)),
+    y: Math.min(Math.max(64, rawY), Math.max(64, h - size - 88)),
     viewportW: w,
     docked,
   };
@@ -127,11 +134,12 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
 
   function handlePointerDown(e: ReactPointerEvent<HTMLButtonElement>) {
     e.currentTarget.setPointerCapture(e.pointerId);
+    const size = getBubbleSize(window.innerWidth);
     const originX =
       state.docked === 'left'
         ? 0
         : state.docked === 'right'
-          ? window.innerWidth - BUBBLE_SIZE
+          ? window.innerWidth - size
           : state.x;
     dragRef.current = {
       startX: e.clientX,
@@ -154,8 +162,9 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
     }
     if (!drag.moved) return;
 
-    const maxX = Math.max(0, window.innerWidth - BUBBLE_SIZE);
-    const maxY = Math.max(64, window.innerHeight - BUBBLE_SIZE - 16);
+    const size = getBubbleSize(window.innerWidth);
+    const maxX = Math.max(0, window.innerWidth - size);
+    const maxY = Math.max(64, window.innerHeight - size - 16);
     const nextX = Math.min(Math.max(0, drag.originX + dx), maxX);
     const nextY = Math.min(Math.max(64, drag.originY + dy), maxY);
 
@@ -185,9 +194,10 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
         return;
       }
       if (drag.wasDocked === 'right') {
+        const size = getBubbleSize(window.innerWidth);
         setState((prev) => ({
           ...prev,
-          x: Math.max(16, window.innerWidth - BUBBLE_SIZE - 20),
+          x: Math.max(16, window.innerWidth - size - 20),
           docked: null,
         }));
         return;
@@ -197,7 +207,8 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
     }
 
     // Snap to side edge line if dragged near left or right edge
-    const maxX = Math.max(0, window.innerWidth - BUBBLE_SIZE);
+    const size = getBubbleSize(window.innerWidth);
+    const maxX = Math.max(0, window.innerWidth - size);
     setState((prev) => {
       if (prev.x <= EDGE_SNAP_PX) {
         return { ...prev, x: 0, docked: 'left' };
@@ -226,7 +237,10 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
           isLeft ? 'left-0 rounded-r-full border-l-0' : 'right-0 rounded-l-full border-r-0'
         }`}
       >
-        <span className="w-1.5 h-9 rounded-full bg-[#4D7C0F]/85" />
+        <span
+          className="w-1.5 h-9 rounded-full"
+          style={{ backgroundColor: 'var(--accent-primary)' }}
+        />
       </button>
     );
   }
@@ -242,11 +256,11 @@ export function FloatingCopilotBubble({ open, onOpen }: FloatingCopilotBubblePro
       aria-label="Open Kitchen Co-pilot"
       title="Tap to open Co-pilot · Drag anywhere or to screen edge to dock"
       style={{ left: `${state.x}px`, top: `${state.y}px` }}
-      className={`fixed z-40 touch-none select-none w-12 h-12 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(28,26,23,0.18)] ${
+      className={`fixed z-40 touch-none select-none w-12 h-12 md:w-14 md:h-14 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(28,26,23,0.18)] ${
         dragging ? 'scale-105 cursor-grabbing' : 'cursor-grab transition-transform hover:scale-105'
       }`}
     >
-      <CopilotHatIcon className="w-12 h-12" />
+      <CopilotHatIcon className="w-12 h-12 md:w-14 md:h-14" />
     </button>
   );
 }

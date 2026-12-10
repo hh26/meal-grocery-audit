@@ -36,6 +36,8 @@ const createTaskSchema = z.object({
     .optional(),
   recurrence: taskRecurrenceSchema.optional(),
   notes: z.string().max(500).optional(),
+  assigned_to: z.string().trim().max(120).nullable().optional(),
+  assigned_to_name: z.string().trim().max(80).nullable().optional(),
 });
 
 const updateTaskSchema = z
@@ -55,6 +57,8 @@ const updateTaskSchema = z
     recurrence: taskRecurrenceSchema.optional(),
     notes: z.string().max(500).optional(),
     is_done: z.boolean().optional(),
+    assigned_to: z.string().trim().max(120).nullable().optional(),
+    assigned_to_name: z.string().trim().max(80).nullable().optional(),
   })
   .refine((val) => Object.keys(val).length > 0, {
     message: 'At least one field must be provided',

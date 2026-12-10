@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { DbClient } from '../db/dbClient.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
-import { generatePrepTasks, getPrepTasks, updatePrepTask } from '../services/prepService.js';
+import { clearCompletedPrepTasks, generatePrepTasks, getPrepTasks, updatePrepTask } from '../services/prepService.js';
 import { DAYS_OF_WEEK, type DayOfWeek } from '../types.js';
 import { asyncRoute } from '../utils/asyncRoute.js';
 
@@ -60,6 +60,15 @@ export function createPrepRouter(db: DbClient): Router {
       }
 
       res.json({ task });
+    })
+  );
+
+  router.delete(
+    '/completed',
+    asyncRoute(async (req, res) => {
+      const householdId = (req as AuthenticatedRequest).householdId!;
+      const deletedCount = await clearCompletedPrepTasks(db, householdId);
+      res.json({ deletedCount });
     })
   );
 

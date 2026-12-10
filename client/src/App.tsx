@@ -53,8 +53,10 @@ import {
   setActiveHouseholdId,
   setAuthTokenProvider,
   setOnUnauthorized,
+  setPendingInviteCode,
   type BootstrapPayload,
   type HouseholdInfo,
+  type HouseholdMember,
 } from './lib/api';
 import {
   applyTheme,
@@ -249,6 +251,7 @@ export function App() {
     typeof window !== 'undefined' && window.location.hash.includes('type=recovery'),
   );
   const [households, setHouseholds] = useState<HouseholdInfo[]>([]);
+  const [householdMembers, setHouseholdMembers] = useState<HouseholdMember[]>([]);
   const [activeHouseholdId, setActiveHouseholdIdState] = useState<string | null>(() => {
     const stored = getActiveHouseholdId();
     if (isSupabaseConfigured && stored === 'default-household') {
@@ -326,6 +329,12 @@ export function App() {
       if (res.activeHouseholdId) {
         setActiveHouseholdId(res.activeHouseholdId);
         setActiveHouseholdIdState(res.activeHouseholdId);
+        try {
+          const mRes = await api.getHouseholdMembers(res.activeHouseholdId);
+          setHouseholdMembers(mRes.members);
+        } catch {
+          // Ignore member fetch errors
+        }
       }
     } catch {
       // Ignore if offline
@@ -514,6 +523,11 @@ export function App() {
     if (boot.activeHouseholdId) {
       setActiveHouseholdId(boot.activeHouseholdId);
       setActiveHouseholdIdState(boot.activeHouseholdId);
+      setPendingInviteCode(null);
+      void api
+        .getHouseholdMembers(boot.activeHouseholdId)
+        .then((mRes) => setHouseholdMembers(mRes.members))
+        .catch(() => {});
     }
     setPantryItems(boot.pantry.items);
     setSummary(boot.pantry.summary);
@@ -794,10 +808,63 @@ export function App() {
   }
 
   async function handleUpdateSlot(input: UpdateMealPlanSlotInput) {
+    const prevSlots = mealPlanSlots;
+    const matchedRecipe =
+      input.recipe_id !== undefined && input.recipe_id !== null
+        ? (allRecipes.find((r) => r.id === input.recipe_id) ?? null)
+        : null;
+
+    setMealPlanSlots((prev) => {
+      const idx = prev.findIndex(
+        (s) => s.day_of_week === input.day_of_week && s.meal_type === input.meal_type,
+      );
+      const existing = idx >= 0 ? prev[idx] : null;
+      const nextRecipeId = input.recipe_id !== undefined ? input.recipe_id : (existing?.recipe_id ?? null);
+      const nextCustomTitle =
+        input.custom_title !== undefined ? input.custom_title : (existing?.custom_title ?? null);
+      const nextRecipe =
+        input.recipe_id !== undefined
+          ? matchedRecipe
+          : (existing?.recipe ?? null);
+      const nextIsCooked =
+        input.is_cooked !== undefined ? input.is_cooked : (existing?.is_cooked ?? false);
+      const nextIsLocked =
+        input.is_locked !== undefined ? input.is_locked : (existing?.is_locked ?? false);
+      const clearing = input.recipe_id === null && (input.custom_title === null || input.custom_title === undefined);
+      const optimisticSlot: MealPlanSlotWithRecipe = {
+        id: existing?.id ?? 0,
+        day_of_week: input.day_of_week,
+        meal_type: input.meal_type,
+        recipe_id: nextRecipeId,
+        custom_title: nextCustomTitle,
+        is_locked: nextIsLocked,
+        is_cooked: nextIsCooked,
+        recipe: nextRecipe,
+        dishes: clearing
+          ? []
+          : nextRecipeId !== null || nextCustomTitle
+            ? [
+                {
+                  id: existing?.dishes?.[0]?.id ?? -Date.now(),
+                  slot_id: existing?.id ?? 0,
+                  recipe_id: nextRecipeId,
+                  custom_title: nextCustomTitle,
+                  is_cooked: nextIsCooked,
+                  position: 0,
+                  recipe: nextRecipe,
+                },
+              ]
+            : (existing?.dishes ?? []),
+      };
+      if (idx >= 0) return prev.map((s, i) => (i === idx ? optimisticSlot : s));
+      return [...prev, optimisticSlot];
+    });
+
     try {
       const res = await api.updateMealPlanSlot(input);
       applyUpdatedSlot(res.slot);
     } catch (err) {
+      setMealPlanSlots(prevSlots);
       showToast(err instanceof Error ? err.message : 'Could not update meal slot.', 'error');
       throw err;
     }
@@ -809,11 +876,63 @@ export function App() {
     recipe_id?: number | null;
     custom_title?: string | null;
   }) {
+    const prevSlots = mealPlanSlots;
+    const matchedRecipe =
+      input.recipe_id !== undefined && input.recipe_id !== null
+        ? (allRecipes.find((r) => r.id === input.recipe_id) ?? null)
+        : null;
+
+    setMealPlanSlots((prev) => {
+      const idx = prev.findIndex(
+        (s) => s.day_of_week === input.day_of_week && s.meal_type === input.meal_type,
+      );
+      const existing = idx >= 0 ? prev[idx] : null;
+      const existingDishes =
+        existing?.dishes && existing.dishes.length > 0
+          ? existing.dishes
+          : existing && (existing.recipe_id !== null || existing.custom_title)
+            ? [
+                {
+                  id: -Date.now() - 1,
+                  slot_id: existing.id,
+                  recipe_id: existing.recipe_id,
+                  custom_title: existing.custom_title,
+                  is_cooked: existing.is_cooked,
+                  position: 0,
+                  recipe: existing.recipe,
+                },
+              ]
+            : [];
+      const newDish = {
+        id: -Date.now(),
+        slot_id: existing?.id ?? 0,
+        recipe_id: input.recipe_id ?? null,
+        custom_title: input.custom_title ?? null,
+        is_cooked: false,
+        position: existingDishes.length,
+        recipe: matchedRecipe,
+      };
+      const optimisticSlot: MealPlanSlotWithRecipe = {
+        id: existing?.id ?? 0,
+        day_of_week: input.day_of_week,
+        meal_type: input.meal_type,
+        recipe_id: existing?.recipe_id ?? newDish.recipe_id,
+        custom_title: existing?.custom_title ?? newDish.custom_title,
+        is_locked: existing?.is_locked ?? false,
+        is_cooked: existing?.is_cooked ?? false,
+        recipe: existing?.recipe ?? matchedRecipe,
+        dishes: [...existingDishes, newDish],
+      };
+      if (idx >= 0) return prev.map((s, i) => (i === idx ? optimisticSlot : s));
+      return [...prev, optimisticSlot];
+    });
+
     try {
       const res = await api.addDishToMealPlanSlot(input);
       applyUpdatedSlot(res.slot);
       showToast('Dish added to meal plan.', 'success');
     } catch (err) {
+      setMealPlanSlots(prevSlots);
       showToast(err instanceof Error ? err.message : 'Could not add dish to meal plan.', 'error');
       throw err;
     }
@@ -823,20 +942,61 @@ export function App() {
     dishId: number,
     patch: { recipe_id?: number | null; custom_title?: string | null; is_cooked?: boolean },
   ) {
+    const prevSlots = mealPlanSlots;
+    const matchedRecipe =
+      patch.recipe_id !== undefined && patch.recipe_id !== null
+        ? (allRecipes.find((r) => r.id === patch.recipe_id) ?? null)
+        : undefined;
+
+    setMealPlanSlots((prev) =>
+      prev.map((slot) => {
+        if (!slot.dishes?.some((d) => d.id === dishId)) return slot;
+        const nextDishes = slot.dishes.map((d) =>
+          d.id === dishId
+            ? {
+                ...d,
+                ...(patch.recipe_id !== undefined ? { recipe_id: patch.recipe_id } : {}),
+                ...(patch.custom_title !== undefined ? { custom_title: patch.custom_title } : {}),
+                ...(patch.is_cooked !== undefined ? { is_cooked: patch.is_cooked } : {}),
+                ...(matchedRecipe !== undefined ? { recipe: matchedRecipe } : {}),
+              }
+            : d,
+        );
+        return { ...slot, dishes: nextDishes };
+      }),
+    );
+
     try {
       const res = await api.updateMealPlanDish(dishId, patch);
       applyUpdatedSlot(res.slot);
     } catch (err) {
+      setMealPlanSlots(prevSlots);
       showToast(err instanceof Error ? err.message : 'Could not update dish.', 'error');
       throw err;
     }
   }
 
   async function handleRemoveDish(dishId: number) {
+    const prevSlots = mealPlanSlots;
+    setMealPlanSlots((prev) =>
+      prev.map((slot) => {
+        if (!slot.dishes?.some((d) => d.id === dishId)) return slot;
+        const nextDishes = slot.dishes.filter((d) => d.id !== dishId);
+        return {
+          ...slot,
+          dishes: nextDishes,
+          ...(nextDishes.length === 0
+            ? { recipe_id: null, custom_title: null, recipe: null, is_cooked: false }
+            : {}),
+        };
+      }),
+    );
+
     try {
       const res = await api.removeMealPlanDish(dishId);
       applyUpdatedSlot(res.slot);
     } catch (err) {
+      setMealPlanSlots(prevSlots);
       showToast(err instanceof Error ? err.message : 'Could not remove dish.', 'error');
       throw err;
     }
@@ -1024,6 +1184,12 @@ export function App() {
     const idSet = new Set(ids);
     setHouseholdTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
     showToast(`Deleted ${res.deletedCount} task(s).`, 'info');
+  }
+
+  async function handleClearCompletedPrepTasks() {
+    const res = await api.clearCompletedPrepTasks();
+    setPrepTasks((prev) => prev.filter((t) => !t.is_done));
+    showToast(`Cleared ${res.deletedCount} completed prep task(s).`, 'info');
   }
 
   async function handleSaveReminderSettings(patch: Partial<ReminderSettings>) {
@@ -1217,6 +1383,20 @@ export function App() {
     await refreshHouseholds();
   }
 
+  async function handleRenameHousehold(id: string, name: string) {
+    await api.renameHousehold(id, name);
+    await refreshHouseholds();
+    showToast('Household renamed.', 'success');
+  }
+
+  async function handleUpdateMemberName(id: string, name: string) {
+    await api.updateMemberName(id, name);
+    const mRes = await api.getHouseholdMembers(id);
+    setHouseholdMembers(mRes.members);
+    await refreshTasks();
+    showToast('Display name updated.', 'success');
+  }
+
   async function handleSignOut() {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -1290,6 +1470,50 @@ export function App() {
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [flushOfflineQueue]);
+
+  useEffect(() => {
+    const TAB_ORDER: ActiveTab[] = [
+      'home',
+      'meal-plan',
+      'cook-now',
+      'pantry',
+      'shop-list',
+      'tasks',
+    ];
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key >= '1' && e.key <= '6') {
+        const nextTab = TAB_ORDER[Number(e.key) - 1];
+        if (nextTab) {
+          e.preventDefault();
+          setActiveTab(nextTab);
+        }
+        return;
+      }
+      if ((e.key === 'n' || e.key === 'N') && !e.shiftKey) {
+        if (
+          activeTab === 'pantry' ||
+          activeTab === 'shop-list' ||
+          activeTab === 'tasks'
+        ) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('osmp:quick-add'));
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab]);
   function handleJumpToUseSoon() {
     setActiveTab('pantry');
     setPantryCategory('All');
@@ -1506,6 +1730,16 @@ export function App() {
           onDeleteItem={handleDeletePantryItem}
           onBulkDelete={handleBulkDeletePantry}
           onStockMasalaDabba={handleStockMasalaDabba}
+          onAddToShopList={async (item) => {
+            await handleAddChecklistItem({
+              ingredient_name: item.name,
+              item_type: 'grocery',
+              shop_bucket: item.shop_bucket,
+              pack_label: item.quantity_label || item.default_pack || '1 pack',
+              estimated_inr: item.estimated_inr || 40,
+              source: 'manual',
+            });
+          }}
           onRetry={() => {
             void refreshPantry();
           }}
@@ -1582,6 +1816,7 @@ export function App() {
         <TasksPage
           householdTasks={householdTasks}
           prepTasks={prepTasks}
+          members={householdMembers}
           loading={prepLoading}
           error={prepError}
           searchQuery={searchQuery}
@@ -1591,6 +1826,7 @@ export function App() {
           onBulkDeleteTasks={handleBulkDeleteTasks}
           onGeneratePrepPlan={handleGeneratePrepPlan}
           onTogglePrepTask={handleTogglePrepTask}
+          onClearCompletedPrepTasks={handleClearCompletedPrepTasks}
           onOpenRecipeByTitle={handleOpenRecipeByTitle}
           onRetry={() => {
             void refreshPrepTasks();
@@ -1695,11 +1931,14 @@ export function App() {
           open={householdModalOpen}
           onClose={() => setHouseholdModalOpen(false)}
           households={households}
+          members={householdMembers}
           activeHouseholdId={activeHousehold?.id ?? activeHouseholdId}
           onSwitchHousehold={handleSwitchHousehold}
           onCreateHousehold={handleCreateHousehold}
           onJoinHousehold={handleJoinHousehold}
           onRotateInvite={handleRotateInvite}
+          onRenameHousehold={handleRenameHousehold}
+          onUpdateMemberName={handleUpdateMemberName}
           onDeleteHousehold={handleDeleteHousehold}
         />
       </Suspense>

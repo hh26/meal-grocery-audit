@@ -269,6 +269,8 @@ export interface HouseholdTask {
   recurrence: TaskRecurrence;
   notes: string;
   is_done: boolean;
+  assigned_to?: string | null;
+  assigned_to_name?: string | null;
   completed_at: string | null;
   created_at: string;
 }
@@ -280,6 +282,8 @@ export interface CreateHouseholdTaskInput {
   due_time?: string | null;
   recurrence?: TaskRecurrence;
   notes?: string;
+  assigned_to?: string | null;
+  assigned_to_name?: string | null;
 }
 
 export interface UpdateHouseholdTaskInput {
@@ -290,6 +294,8 @@ export interface UpdateHouseholdTaskInput {
   recurrence?: TaskRecurrence;
   notes?: string;
   is_done?: boolean;
+  assigned_to?: string | null;
+  assigned_to_name?: string | null;
 }
 
 export interface ReminderSettings {

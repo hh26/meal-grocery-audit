@@ -10,10 +10,12 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   Unlock,
+  Utensils,
   X,
   Zap,
 } from 'lucide-react';
@@ -132,6 +134,13 @@ export function MealPlanPage({
   );
   const [copySourceDay, setCopySourceDay] = useState<DayOfWeek | null>(null);
   const [copyingDay, setCopyingDay] = useState(false);
+  const [copiedWeekMenu, setCopiedWeekMenu] = useState(false);
+  const [swapSlotSource, setSwapSlotSource] = useState<{
+    day: DayOfWeek;
+    mealType: MealType;
+    slot: MealPlanSlotWithRecipe;
+  } | null>(null);
+  const [swappingSlots, setSwappingSlots] = useState(false);
   const [regenMenuOpen, setRegenMenuOpen] = useState(false);
   const [regenDays, setRegenDays] = useState<DayOfWeek[]>(() =>
     profile.cooking_days.length > 0 ? [...profile.cooking_days] : [...DAYS_ORDER],
@@ -334,6 +343,7 @@ export function MealPlanPage({
     }
   }
 
+
   async function handleToggleCooked(slot: MealPlanSlotWithRecipe) {
     const key = `${slot.day_of_week}:${slot.meal_type}`;
     setBusySlotKey(key);
@@ -348,43 +358,46 @@ export function MealPlanPage({
     }
   }
 
+
   async function handleAssignRecipe(
     recipeId: number | null,
     customTitle?: string | null,
     isLocked?: boolean,
   ) {
     if (!swapTarget) return;
-    const key = `${swapTarget.day}:${swapTarget.mealType}`;
+    const target = swapTarget;
+    const key = `${target.day}:${target.mealType}`;
+    setSwapTarget(null);
+    setPickerSearch('');
+    setCustomNote('');
     setBusySlotKey(key);
     try {
-      if (swapTarget.mode === 'add') {
+      if (target.mode === 'add') {
         await onAddSlotDish({
-          day_of_week: swapTarget.day,
-          meal_type: swapTarget.mealType,
+          day_of_week: target.day,
+          meal_type: target.mealType,
           recipe_id: recipeId,
           custom_title: customTitle ?? null,
         });
-      } else if (swapTarget.dishId && (recipeId !== null || customTitle)) {
-        await onUpdateDish(swapTarget.dishId, {
+      } else if (target.dishId && (recipeId !== null || customTitle)) {
+        await onUpdateDish(target.dishId, {
           recipe_id: recipeId,
           custom_title: customTitle ?? null,
         });
       } else {
         await onUpdateSlot({
-          day_of_week: swapTarget.day,
-          meal_type: swapTarget.mealType,
+          day_of_week: target.day,
+          meal_type: target.mealType,
           recipe_id: recipeId,
           custom_title: customTitle ?? null,
           ...(isLocked !== undefined ? { is_locked: isLocked } : {}),
         });
       }
-      setSwapTarget(null);
-      setPickerSearch('');
-      setCustomNote('');
     } finally {
-      setBusySlotKey(null);
+      setBusySlotKey((prev) => (prev === key ? null : prev));
     }
   }
+
 
   async function handleToggleDishCooked(
     slot: MealPlanSlotWithRecipe,
@@ -403,6 +416,7 @@ export function MealPlanPage({
       setBusySlotKey(null);
     }
   }
+
 
   async function handleRemoveSlotDish(
     slot: MealPlanSlotWithRecipe,
@@ -427,6 +441,106 @@ export function MealPlanPage({
     }
   }
 
+
+  async function handleCopyWeekMenu() {
+    const lines: string[] = ['*Weekly Meal Plan*', ''];
+    for (const day of DAYS_ORDER) {
+      const mealParts: string[] = [];
+      for (const col of MEAL_COLUMNS) {
+        const slot = slotMap.get(`${day}:${col.key}`);
+        const dishes =
+          slot?.dishes && slot.dishes.length > 0
+            ? slot.dishes
+            : slot && (slot.recipe_id !== null || slot.custom_title)
+              ? [{ recipe: slot.recipe, custom_title: slot.custom_title }]
+              : [];
+        if (dishes.length > 0) {
+          const names = dishes
+            .map((d) => d.recipe?.title ?? d.custom_title)
+            .filter(Boolean)
+            .join(' + ');
+          if (names) mealParts.push(`${col.label}: ${names}`);
+        }
+      }
+      if (mealParts.length > 0) {
+        lines.push(`*${day}*`);
+        for (const p of mealParts) lines.push(`• ${p}`);
+        lines.push('');
+      }
+    }
+    const text = lines.join('\n').trim();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedWeekMenu(true);
+      window.setTimeout(() => setCopiedWeekMenu(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  async function handleSwapSlots(
+    targetDay: DayOfWeek,
+    targetMealType: MealType,
+    targetSlot: MealPlanSlotWithRecipe,
+  ) {
+    if (!swapSlotSource) return;
+    if (swapSlotSource.day === targetDay && swapSlotSource.mealType === targetMealType) {
+      setSwapSlotSource(null);
+      return;
+    }
+    setSwappingSlots(true);
+    try {
+      const getDishes = (s: MealPlanSlotWithRecipe) =>
+        s.dishes && s.dishes.length > 0
+          ? s.dishes.map((d) => ({
+              recipe_id: d.recipe_id ?? null,
+              custom_title: d.custom_title ?? null,
+            }))
+          : s.recipe_id !== null || s.custom_title
+            ? [{ recipe_id: s.recipe_id, custom_title: s.custom_title }]
+            : [];
+
+      const sourceDishes = getDishes(swapSlotSource.slot);
+      const targetDishes = getDishes(targetSlot);
+
+      await onUpdateSlot({
+        day_of_week: swapSlotSource.day,
+        meal_type: swapSlotSource.mealType,
+        recipe_id: targetDishes[0]?.recipe_id ?? null,
+        custom_title: targetDishes[0]?.custom_title ?? null,
+        is_locked: swapSlotSource.slot.is_locked,
+      });
+      for (let i = 1; i < targetDishes.length; i++) {
+        await onAddSlotDish({
+          day_of_week: swapSlotSource.day,
+          meal_type: swapSlotSource.mealType,
+          recipe_id: targetDishes[i].recipe_id,
+          custom_title: targetDishes[i].custom_title,
+        });
+      }
+
+      await onUpdateSlot({
+        day_of_week: targetDay,
+        meal_type: targetMealType,
+        recipe_id: sourceDishes[0]?.recipe_id ?? null,
+        custom_title: sourceDishes[0]?.custom_title ?? null,
+        is_locked: targetSlot.is_locked,
+      });
+      for (let i = 1; i < sourceDishes.length; i++) {
+        await onAddSlotDish({
+          day_of_week: targetDay,
+          meal_type: targetMealType,
+          recipe_id: sourceDishes[i].recipe_id,
+          custom_title: sourceDishes[i].custom_title,
+        });
+      }
+
+      setSwapSlotSource(null);
+    } finally {
+      setSwappingSlots(false);
+    }
+  }
+
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
   return (
@@ -443,7 +557,21 @@ export function MealPlanPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleCopyWeekMenu()}
+            className="h-10 sm:h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            title="Copy whole week's menu for WhatsApp"
+          >
+            {copiedWeekMenu ? (
+              <Check className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={2} />
+            ) : (
+              <Share2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+            )}
+            <span>{copiedWeekMenu ? 'Copied Menu!' : 'Copy Menu'}</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenWizard}
@@ -809,6 +937,21 @@ export function MealPlanPage({
         </div>
       </div>
 
+      {swapSlotSource && (
+        <div className="rounded-xl bg-[#ECFCCB] border border-[#BEF264] px-4 py-2.5 flex items-center justify-between gap-3">
+          <span className="text-[13px] font-medium text-[#365314]">
+            Swapping <strong>{swapSlotSource.day} {swapSlotSource.mealType}</strong> — click <strong>Swap Here</strong> on another slot.
+          </span>
+          <button
+            type="button"
+            onClick={() => setSwapSlotSource(null)}
+            className="h-7 px-2.5 rounded-md bg-[#FFFFFF] border border-[#BEF264] text-[12px] font-medium text-[#365314]"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       {/* Schedule Ledger (Current Day or 7-Day Week) */}
       <section className="rounded-xl bg-[#FFFFFF] border border-[#E4DDD0] overflow-hidden divide-y divide-[#E4DDD0]">
         {/* Desktop Column Headers */}
@@ -1001,26 +1144,66 @@ export function MealPlanPage({
                             {dishes.length} dishes
                           </span>
                         )}
+                        {isBusy && (
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#4D7C0F]">
+                            <RefreshCw className="w-3 h-3 animate-spin" strokeWidth={2} />
+                            <span>Syncing…</span>
+                          </span>
+                        )}
                       </div>
 
                       {dishes.length > 0 && (
                         <div className="flex items-center gap-1 ml-auto">
+                          {swapSlotSource ? (
+                            <button
+                              type="button"
+                              disabled={isBusy || swappingSlots}
+                              onClick={() => void handleSwapSlots(day, col.key, slot)}
+                              className={`h-8 sm:h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                swapSlotSource.day === day && swapSlotSource.mealType === col.key
+                                  ? 'bg-[#FEE2E2] border-[#FCA5A5] text-[#991B1B]'
+                                  : 'bg-[#ECFCCB] border-[#BEF264] text-[#365314] hover:bg-[#D9F99D]'
+                              }`}
+                            >
+                              <ArrowLeftRight className="w-3 h-3" strokeWidth={1.75} />
+                              <span>
+                                {swapSlotSource.day === day && swapSlotSource.mealType === col.key
+                                  ? 'Cancel'
+                                  : 'Swap Here'}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                setSwapSlotSource({ day, mealType: col.key, slot })
+                              }
+                              aria-label="Move or swap meal slot"
+                              title="Move / Swap this slot with another"
+                              className="h-7 w-7 rounded border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] inline-flex items-center justify-center transition-colors"
+                            >
+                              <ArrowLeftRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleToggleLock(slot)}
                             aria-pressed={slot.is_locked}
+                            aria-label={slot.is_locked ? 'Unlock meal' : 'Lock meal'}
                             title={slot.is_locked ? 'Unlock meal' : 'Lock meal'}
-                            className={`h-8 sm:h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                            className={`h-7 w-7 rounded border inline-flex items-center justify-center transition-colors ${
                               slot.is_locked
                                 ? 'bg-[#F2ECE1] border-[#1C1A17] text-[#1C1A17]'
                                 : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:text-[#1C1A17]'
                             }`}
                           >
                             {slot.is_locked ? (
-                              <Lock className="w-3 h-3" strokeWidth={1.75} />
+                              <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
                             ) : (
-                              <Unlock className="w-3 h-3" strokeWidth={1.75} />
+                              <Unlock className="w-3.5 h-3.5" strokeWidth={1.75} />
                             )}
                           </button>
 
@@ -1034,11 +1217,11 @@ export function MealPlanPage({
                                 mode: 'add',
                               })
                             }
-                            title="Add another dish to this meal"
-                            className="h-8 sm:h-7 px-2 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[11px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                            aria-label="Add another dish to this meal"
+                            title="Add dish"
+                            className="h-7 w-7 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[#4D7C0F] inline-flex items-center justify-center transition-colors"
                           >
-                            <Plus className="w-3 h-3 text-[#4D7C0F]" strokeWidth={2} />
-                            <span>Add Dish</span>
+                            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                           </button>
                         </div>
                       )}
@@ -1049,20 +1232,33 @@ export function MealPlanPage({
                         <span className="text-[13px] text-[#6B6358]">
                           {isCookingDay ? 'Open slot' : 'Rest / Leftovers'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSwapTarget({
-                              day,
-                              mealType: col.key,
-                              mode: 'add',
-                            })
-                          }
-                          className="h-9 sm:h-8 px-2.5 rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[12px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
-                          <span>Add Dish</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {swapSlotSource && (
+                            <button
+                              type="button"
+                              disabled={swappingSlots}
+                              onClick={() => void handleSwapSlots(day, col.key, slot)}
+                              className="h-9 sm:h-8 px-2.5 rounded-lg bg-[#ECFCCB] border border-[#BEF264] text-[#365314] text-[12px] font-medium inline-flex items-center gap-1"
+                            >
+                              <ArrowLeftRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              <span>Swap Here</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSwapTarget({
+                                day,
+                                mealType: col.key,
+                                mode: 'add',
+                              })
+                            }
+                            className="h-9 sm:h-8 px-2.5 rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#4D7C0F] text-[12px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-[#4D7C0F]" strokeWidth={1.75} />
+                            <span>Add Dish</span>
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -1134,6 +1330,19 @@ export function MealPlanPage({
 
                               <div className="flex items-center justify-between gap-1.5 pt-0.5">
                                 <div className="flex items-center gap-1">
+                                  {dRecipe && onStartCookMode && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => onStartCookMode(dRecipe)}
+                                      aria-label={`Cook ${dTitle}`}
+                                      title="Start Cook Mode"
+                                      className="h-7 w-7 rounded border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#4D7C0F] hover:text-[#4D7C0F] text-[#575148] inline-flex items-center justify-center transition-colors"
+                                    >
+                                      <Utensils className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                    </button>
+                                  )}
+
                                   <button
                                     type="button"
                                     disabled={isBusy}
@@ -1145,11 +1354,11 @@ export function MealPlanPage({
                                         dishId: dish.id > 0 ? dish.id : undefined,
                                       })
                                     }
-                                    title="Swap dish"
-                                    className="h-8 sm:h-7 px-2 rounded border border-[#E4DDD0] bg-[#FAF7F2] hover:border-[#D0C6B4] text-[11px] font-medium text-[#1C1A17] inline-flex items-center gap-1"
+                                    aria-label={`Change ${dTitle}`}
+                                    title="Change dish"
+                                    className="h-7 w-7 rounded border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#D0C6B4] text-[#575148] hover:text-[#1C1A17] inline-flex items-center justify-center transition-colors"
                                   >
-                                    <ArrowLeftRight className="w-3 h-3" strokeWidth={1.75} />
-                                    <span>Swap</span>
+                                    <ArrowLeftRight className="w-3.5 h-3.5" strokeWidth={1.75} />
                                   </button>
 
                                   <button
@@ -1158,7 +1367,7 @@ export function MealPlanPage({
                                     onClick={() => handleRemoveSlotDish(slot, dish.id)}
                                     aria-label={`Remove ${dTitle}`}
                                     title="Remove dish"
-                                    className="h-8 sm:h-7 w-8 sm:w-7 rounded border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors"
+                                    className="h-7 w-7 rounded border border-transparent hover:border-[#F5B5B5] hover:bg-[#FEE2E2] text-[#6B6358] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                                   </button>
@@ -1171,14 +1380,14 @@ export function MealPlanPage({
                                     handleToggleDishCooked(slot, dish.id, dish.is_cooked)
                                   }
                                   aria-pressed={dish.is_cooked}
-                                  className={`h-8 sm:h-7 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                                  className={`h-7 px-2.5 rounded border text-[11px] font-medium whitespace-nowrap inline-flex items-center gap-1 transition-colors ${
                                     dish.is_cooked
                                       ? 'bg-[#4D7C0F] border-[#4D7C0F] text-[#FAF7F2]'
                                       : 'bg-[#FFFFFF] border-[#E4DDD0] text-[#575148] hover:border-[#4D7C0F] hover:text-[#4D7C0F]'
                                   }`}
                                 >
-                                  <Check className="w-3 h-3" strokeWidth={2} />
-                                  <span>{dish.is_cooked ? 'Cooked' : 'Mark Cooked'}</span>
+                                  <Check className="w-3 h-3 shrink-0" strokeWidth={2} />
+                                  <span>{dish.is_cooked ? 'Cooked' : 'Done'}</span>
                                 </button>
                               </div>
                             </div>

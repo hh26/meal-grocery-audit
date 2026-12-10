@@ -21,7 +21,7 @@ import {
   type RecipeStep,
   type ShopBucket,
 } from '../types.js';
-import { getMealPlan, getProfile, updateMealPlanSlot } from './mealPlanService.js';
+import { addDishToMealPlanSlot, getMealPlan, getProfile, updateMealPlanSlot } from './mealPlanService.js';
 import { INDIAN_INGREDIENT_ALIASES, scoreRecipes } from './pantryMatchService.js';
 import {
   addChecklistItem,
@@ -38,20 +38,31 @@ export interface ToolContext {
 const DAY_ALIASES: Record<string, DayOfWeek> = {
   mon: 'Mon',
   monday: 'Mon',
+  mondy: 'Mon',
   tue: 'Tue',
   tues: 'Tue',
+  tueday: 'Tue',
   tuesday: 'Tue',
   wed: 'Wed',
+  weds: 'Wed',
+  wednsday: 'Wed',
+  wedsday: 'Wed',
   wednesday: 'Wed',
   thu: 'Thu',
   thur: 'Thu',
   thurs: 'Thu',
+  thurday: 'Thu',
+  thrusday: 'Thu',
   thursday: 'Thu',
   fri: 'Fri',
+  fridy: 'Fri',
   friday: 'Fri',
   sat: 'Sat',
+  satday: 'Sat',
+  saturady: 'Sat',
   saturday: 'Sat',
   sun: 'Sun',
+  sundy: 'Sun',
   sunday: 'Sun',
 };
 
@@ -214,7 +225,8 @@ export const GEMINI_TOOLS = [
   {
     type: 'function' as const,
     name: 'swap_meal_plan_slot',
-    description: 'Swaps or sets a specific day and meal type slot in the weekly meal plan.',
+    description:
+      'Sets or replaces a single day and meal type slot with a specific recipe or custom dish name. Do NOT use this to swap two existing meal slots with each other; use swap_two_meal_plan_slots instead.',
     parameters: {
       type: 'object',
       properties: {
@@ -223,6 +235,21 @@ export const GEMINI_TOOLS = [
         recipe_title: { type: 'string' },
       },
       required: ['day_of_week', 'meal_type', 'recipe_title'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'swap_two_meal_plan_slots',
+    description: 'Swaps the planned dishes between two day/meal slots in the weekly meal plan.',
+    parameters: {
+      type: 'object',
+      properties: {
+        source_day: { type: 'string', enum: [...DAYS_OF_WEEK] },
+        source_meal: { type: 'string', enum: [...MEAL_TYPES] },
+        target_day: { type: 'string', enum: [...DAYS_OF_WEEK] },
+        target_meal: { type: 'string', enum: [...MEAL_TYPES] },
+      },
+      required: ['source_day', 'source_meal', 'target_day', 'target_meal'],
     },
   },
   {
@@ -593,6 +620,116 @@ export function createToolExecutionContext(
     return { slot };
   }
 
+  async function swapTwoMealPlanSlotsTool(args: Record<string, unknown>) {
+    const sourceDay = normalizeDayOfWeek(typeof args.source_day === 'string' ? args.source_day : '');
+    const sourceMeal = normalizeMealType(typeof args.source_meal === 'string' ? args.source_meal : '');
+    const targetDay = normalizeDayOfWeek(typeof args.target_day === 'string' ? args.target_day : '');
+    const targetMeal = normalizeMealType(typeof args.target_meal === 'string' ? args.target_meal : '');
+
+    if (!sourceDay || !sourceMeal || !targetDay || !targetMeal) {
+      return { error: 'Valid source_day, source_meal, target_day, and target_meal are required' };
+    }
+
+    if (sourceDay === targetDay && sourceMeal === targetMeal) {
+      return { swapped: false, message: 'Source and target slots are the same.' };
+    }
+
+    const allSlots = await getMealPlan(db, householdId);
+    const sourceSlot = allSlots.find((s) => s.day_of_week === sourceDay && s.meal_type === sourceMeal);
+    const targetSlot = allSlots.find((s) => s.day_of_week === targetDay && s.meal_type === targetMeal);
+
+    const extractDishes = (slot: typeof sourceSlot) => {
+      if (!slot) return [] as Array<{ recipe_id: number | null; custom_title: string | null; title: string }>;
+      if (slot.dishes && slot.dishes.length > 0) {
+        return slot.dishes.map((d) => ({
+          recipe_id: d.recipe_id ?? null,
+          custom_title: d.custom_title ?? null,
+          title: d.recipe?.title ?? d.custom_title ?? 'Dish',
+        }));
+      }
+      if (slot.recipe_id !== null || slot.custom_title) {
+        return [
+          {
+            recipe_id: slot.recipe_id,
+            custom_title: slot.custom_title,
+            title: slot.recipe?.title ?? slot.custom_title ?? 'Dish',
+          },
+        ];
+      }
+      return [];
+    };
+
+    const sourceDishes = extractDishes(sourceSlot);
+    const targetDishes = extractDishes(targetSlot);
+
+    // Clear both slots first so multi-dish slots never leave stale dishes behind
+    await updateMealPlanSlot(db, householdId, {
+      day_of_week: sourceDay,
+      meal_type: sourceMeal,
+      recipe_id: null,
+      custom_title: null,
+    });
+    if (targetDishes.length > 0) {
+      await updateMealPlanSlot(db, householdId, {
+        day_of_week: sourceDay,
+        meal_type: sourceMeal,
+        recipe_id: targetDishes[0].recipe_id,
+        custom_title: targetDishes[0].custom_title,
+      });
+      for (let i = 1; i < targetDishes.length; i++) {
+        await addDishToMealPlanSlot(db, householdId, {
+          day_of_week: sourceDay,
+          meal_type: sourceMeal,
+          recipe_id: targetDishes[i].recipe_id,
+          custom_title: targetDishes[i].custom_title,
+        });
+      }
+    }
+
+    await updateMealPlanSlot(db, householdId, {
+      day_of_week: targetDay,
+      meal_type: targetMeal,
+      recipe_id: null,
+      custom_title: null,
+    });
+    if (sourceDishes.length > 0) {
+      await updateMealPlanSlot(db, householdId, {
+        day_of_week: targetDay,
+        meal_type: targetMeal,
+        recipe_id: sourceDishes[0].recipe_id,
+        custom_title: sourceDishes[0].custom_title,
+      });
+      for (let i = 1; i < sourceDishes.length; i++) {
+        await addDishToMealPlanSlot(db, householdId, {
+          day_of_week: targetDay,
+          meal_type: targetMeal,
+          recipe_id: sourceDishes[i].recipe_id,
+          custom_title: sourceDishes[i].custom_title,
+        });
+      }
+    }
+
+    mutated.mealPlan = true;
+    const sourceLabel = sourceDishes.map((d) => d.title).join(' + ') || 'Open slot';
+    const targetLabel = targetDishes.map((d) => d.title).join(' + ') || 'Open slot';
+    actions.push({
+      tool: 'swap_two_meal_plan_slots',
+      summary: `Swapped ${sourceDay} ${sourceMeal} (${sourceLabel}) with ${targetDay} ${targetMeal} (${targetLabel})`,
+      data: {
+        source_day: sourceDay,
+        source_meal: sourceMeal,
+        target_day: targetDay,
+        target_meal: targetMeal,
+      },
+    });
+
+    return {
+      swapped: true,
+      source: { day: sourceDay, meal: sourceMeal, dishes: targetDishes.map((d) => d.title) },
+      target: { day: targetDay, meal: targetMeal, dishes: sourceDishes.map((d) => d.title) },
+    };
+  }
+
   async function createCustomRecipeTool(args: Record<string, unknown>) {
     const title = typeof args.title === 'string' ? args.title.trim() : '';
     if (!title) {
@@ -746,6 +883,8 @@ export function createToolExecutionContext(
         return suggestDishesTool(args);
       case 'swap_meal_plan_slot':
         return swapMealPlanSlotTool(args);
+      case 'swap_two_meal_plan_slots':
+        return swapTwoMealPlanSlotsTool(args);
       case 'create_custom_recipe':
         return createCustomRecipeTool(args);
       case 'stock_masala_dabba':

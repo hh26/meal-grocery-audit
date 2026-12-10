@@ -592,22 +592,13 @@ export function DashboardPage({
                   Tasks &amp; Prep Due
                 </h2>
               </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('tasks')}
-                  className="text-[12.5px] font-medium text-[#575148] hover:text-[#1C1A17]"
-                >
-                  Open Prep
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('tasks')}
-                  className="text-[12.5px] font-medium text-[#4D7C0F] hover:text-[#365314]"
-                >
-                  Open Tasks
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('tasks')}
+                className="text-[12.5px] font-medium text-[#4D7C0F] hover:text-[#365314]"
+              >
+                Open Tasks
+              </button>
             </div>
 
             {totalDueOrPrepCount === 0 ? (
@@ -641,8 +632,15 @@ export function DashboardPage({
                           {task.title}
                         </span>
                       </span>
-                      <span className="text-[11px] text-[#6B6358] shrink-0">
-                        {task.due_time ? `${task.due_time} · ` : ''}{task.category}
+                      <span className="text-[11px] text-[#6B6358] shrink-0 inline-flex items-center gap-1.5">
+                        {task.assigned_to_name && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#ECFCCB] text-[#365314] font-medium">
+                            @{task.assigned_to_name}
+                          </span>
+                        )}
+                        <span>
+                          {task.due_time ? `${task.due_time} · ` : ''}{task.category}
+                        </span>
                       </span>
                     </button>
                   );

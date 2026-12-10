@@ -77,9 +77,87 @@ export async function runOfflineChatFallback(
     };
   }
 
-  // 2. Meal plan swap: "swap Tue dinner to Dal Tadka"
+  // 2a. Slot-to-slot meal plan swap:
+  //   - "swap Tue dinner with Thu lunch" / "swap monday lunch with tueday"
+  //   - "swap breakfast in monday to tuesday" / "swap lunch on mon with wed dinner"
+  //   - "swap monday and tuesday breakfast"
+  const DAY_TOKEN =
+    'mon(?:day|dy)?|tue(?:s|sday|day)?|wed(?:s|nesday|nsday|sday)?|thu(?:rs|rsday|rday|sday)?|fri(?:day|dy)?|sat(?:day|urday|urady)?|sun(?:day|dy)?';
+  const MEAL_TOKEN = 'breakfast|lunch|dinner';
+  const twoSlotDayFirst = trimmed.match(
+    new RegExp(
+      `(?:swap|switch|exchange|move)\\s+(${DAY_TOKEN})\\s+(${MEAL_TOKEN})\\s+(?:with|and|to|for)\\s+(${DAY_TOKEN})(?:\\s+(${MEAL_TOKEN}))?\\s*[.!?]*$`,
+      'i',
+    ),
+  );
+  const twoSlotMealFirst = trimmed.match(
+    new RegExp(
+      `(?:swap|switch|exchange|move)\\s+(${MEAL_TOKEN})\\s+(?:in|on|for|of)?\\s*(${DAY_TOKEN})\\s+(?:with|and|to|for)\\s+(?:in|on|for|of)?\\s*(${DAY_TOKEN})(?:\\s+(${MEAL_TOKEN}))?\\s*[.!?]*$`,
+      'i',
+    ),
+  );
+  const twoSlotDaysBeforeMeal = trimmed.match(
+    new RegExp(
+      `(?:swap|switch|exchange|move)\\s+(${DAY_TOKEN})\\s+(?:with|and|to|for)\\s+(${DAY_TOKEN})\\s+(${MEAL_TOKEN})\\s*[.!?]*$`,
+      'i',
+    ),
+  );
+
+  const resolvedTwoSlot = twoSlotDayFirst
+    ? {
+        rawSourceDay: twoSlotDayFirst[1],
+        rawSourceMeal: twoSlotDayFirst[2],
+        rawTargetDay: twoSlotDayFirst[3],
+        rawTargetMeal: twoSlotDayFirst[4] ?? twoSlotDayFirst[2],
+      }
+    : twoSlotMealFirst
+      ? {
+          rawSourceDay: twoSlotMealFirst[2],
+          rawSourceMeal: twoSlotMealFirst[1],
+          rawTargetDay: twoSlotMealFirst[3],
+          rawTargetMeal: twoSlotMealFirst[4] ?? twoSlotMealFirst[1],
+        }
+      : twoSlotDaysBeforeMeal
+        ? {
+            rawSourceDay: twoSlotDaysBeforeMeal[1],
+            rawSourceMeal: twoSlotDaysBeforeMeal[3],
+            rawTargetDay: twoSlotDaysBeforeMeal[2],
+            rawTargetMeal: twoSlotDaysBeforeMeal[3],
+          }
+        : null;
+
+  if (resolvedTwoSlot) {
+    const sourceDay = normalizeDayOfWeek(resolvedTwoSlot.rawSourceDay);
+    const sourceMeal = normalizeMealType(resolvedTwoSlot.rawSourceMeal);
+    const targetDay = normalizeDayOfWeek(resolvedTwoSlot.rawTargetDay);
+    const targetMeal = normalizeMealType(resolvedTwoSlot.rawTargetMeal);
+    if (sourceDay && sourceMeal && targetDay && targetMeal) {
+      const res = (await ctx.executeTool('swap_two_meal_plan_slots', {
+        source_day: sourceDay,
+        source_meal: sourceMeal,
+        target_day: targetDay,
+        target_meal: targetMeal,
+      })) as {
+        swapped?: boolean;
+        source?: { dishes?: string[] };
+        target?: { dishes?: string[] };
+      };
+      const nowSource = res.source?.dishes?.join(' + ') || 'Open slot';
+      const nowTarget = res.target?.dishes?.join(' + ') || 'Open slot';
+      return {
+        text: `Swapped **${sourceDay} ${sourceMeal}** (now **${nowSource}**) with **${targetDay} ${targetMeal}** (now **${nowTarget}**).`,
+        actions: ctx.actions,
+        mutated: ctx.mutated,
+      };
+    }
+  }
+
+  // 2b. Meal plan swap: "swap Tue dinner to Dal Tadka"
   const swapMatch = trimmed.match(
-    /(?:swap|change|set|replace|update)\s+(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+(breakfast|lunch|dinner)\s+(?:to|with|for|as)\s+(.+)/i
+    new RegExp(
+      `(?:swap|change|set|replace|update)\\s+(${DAY_TOKEN})\\s+(breakfast|lunch|dinner)\\s+(?:to|with|for|as)\\s+(.+)`,
+      'i',
+    ),
   );
   if (swapMatch) {
     const day = normalizeDayOfWeek(swapMatch[1]);

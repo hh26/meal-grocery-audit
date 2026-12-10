@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Copy, Home, Loader2, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
-import type { HouseholdInfo } from '../lib/api';
+import { Check, Copy, Home, Loader2, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import type { HouseholdInfo, HouseholdMember } from '../lib/api';
 
 interface HouseholdModalProps {
   open: boolean;
   onClose: () => void;
   households: HouseholdInfo[];
+  members: HouseholdMember[];
   activeHouseholdId: string | null;
   onSwitchHousehold: (id: string) => Promise<void>;
   onCreateHousehold: (name: string) => Promise<void>;
   onJoinHousehold: (inviteCode: string) => Promise<void>;
   onRotateInvite: (id: string) => Promise<void>;
+  onRenameHousehold?: (id: string, name: string) => Promise<void>;
+  onUpdateMemberName?: (id: string, name: string) => Promise<void>;
   onDeleteHousehold?: (id: string) => Promise<void>;
 }
 
@@ -18,18 +21,25 @@ export function HouseholdModal({
   open,
   onClose,
   households,
+  members,
   activeHouseholdId,
   onSwitchHousehold,
   onCreateHousehold,
   onJoinHousehold,
   onRotateInvite,
+  onRenameHousehold,
+  onUpdateMemberName,
   onDeleteHousehold,
 }: HouseholdModalProps) {
   const [newName, setNewName] = useState('');
   const [inviteInput, setInviteInput] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [editingMyName, setEditingMyName] = useState(false);
+  const [myNameDraft, setMyNameDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<
-    'switch' | 'create' | 'join' | 'rotate' | 'delete' | null
+    'switch' | 'create' | 'join' | 'rotate' | 'delete' | 'rename' | 'member-name' | null
   >(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -147,18 +157,167 @@ export function HouseholdModal({
           {active && (
             <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#4D7C0F]">
                     Active Household
                   </span>
-                  <h3 className="text-[15px] font-semibold text-[#1C1A17]">
-                    {active.name}
-                  </h3>
+                  {renaming ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!onRenameHousehold || !renameDraft.trim()) return;
+                        setError(null);
+                        setBusyAction('rename');
+                        try {
+                          await onRenameHousehold(active.id, renameDraft.trim());
+                          setRenaming(false);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Failed to rename household');
+                        } finally {
+                          setBusyAction(null);
+                        }
+                      }}
+                      className="mt-1 flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        minLength={2}
+                        maxLength={80}
+                        autoFocus
+                        className="h-8 px-2.5 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4] text-[13.5px] font-medium text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none flex-1 min-w-0"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || renameDraft.trim().length < 2}
+                        className="h-8 px-2.5 rounded-lg bg-[#4D7C0F] text-[#FAF7F2] text-[12px] font-medium disabled:opacity-50"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenaming(false)}
+                        className="h-8 px-2 rounded-lg border border-[#E4DDD0] bg-[#FFFFFF] text-[12px] text-[#575148]"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-[15px] font-semibold text-[#1C1A17] truncate">
+                        {active.name}
+                      </h3>
+                      {active.role === 'owner' && onRenameHousehold && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenameDraft(active.name);
+                            setRenaming(true);
+                          }}
+                          aria-label="Rename household"
+                          title="Rename household"
+                          className="p-1 rounded-md text-[#575148] hover:text-[#1C1A17] hover:bg-[#FFFFFF]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[#ECFCCB] text-[#365314] font-medium capitalize">
+                <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[#ECFCCB] text-[#365314] font-medium capitalize shrink-0">
                   {active.role}
                 </span>
               </div>
+
+              {members.length > 0 && (
+                <div className="pt-2 border-t border-[#E4DDD0] space-y-1.5">
+                  <div className="text-[11.5px] font-semibold text-[#575148]">
+                    Members ({members.length})
+                  </div>
+                  <div className="space-y-1">
+                    {members.map((m) => (
+                      <div
+                        key={m.user_id}
+                        className="flex items-center justify-between gap-2 text-[12.5px] px-2.5 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E4DDD0]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          {m.is_current_user && editingMyName ? (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!onUpdateMemberName || !myNameDraft.trim()) return;
+                                setBusyAction('member-name');
+                                try {
+                                  await onUpdateMemberName(active.id, myNameDraft.trim());
+                                  setEditingMyName(false);
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : 'Failed to update name');
+                                } finally {
+                                  setBusyAction(null);
+                                }
+                              }}
+                              className="flex items-center gap-1.5"
+                            >
+                              <input
+                                type="text"
+                                value={myNameDraft}
+                                onChange={(e) => setMyNameDraft(e.target.value)}
+                                maxLength={60}
+                                autoFocus
+                                className="h-7 px-2 rounded border border-[#D0C6B4] bg-[#FAF7F2] text-[12px] text-[#1C1A17] flex-1 min-w-0"
+                              />
+                              <button
+                                type="submit"
+                                disabled={busy || !myNameDraft.trim()}
+                                className="h-7 px-2 rounded bg-[#4D7C0F] text-[#FAF7F2] text-[11px] font-medium"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingMyName(false)}
+                                className="h-7 px-2 rounded border border-[#E4DDD0] text-[11px] text-[#575148]"
+                              >
+                                Cancel
+                              </button>
+                            </form>
+                          ) : (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-medium text-[#1C1A17] truncate">
+                                {m.name}
+                              </span>
+                              {m.is_current_user && (
+                                <span className="text-[10.5px] text-[#4D7C0F] font-medium">(You)</span>
+                              )}
+                              {m.is_current_user && onUpdateMemberName && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMyNameDraft(m.name);
+                                    setEditingMyName(true);
+                                  }}
+                                  aria-label="Edit your display name"
+                                  title="Edit your display name"
+                                  className="p-0.5 text-[#575148] hover:text-[#1C1A17]"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {m.email && (
+                            <div className="text-[11px] text-[#6B6358] truncate">{m.email}</div>
+                          )}
+                        </div>
+                        <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E4DDD0] text-[#575148] capitalize shrink-0">
+                          {m.role}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex-1 min-w-[160px] flex items-center justify-between px-3 py-2 rounded-lg bg-[#FFFFFF] border border-[#D0C6B4]">

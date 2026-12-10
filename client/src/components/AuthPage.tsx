@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { ChefHat, Lock, Mail, Sparkles } from 'lucide-react';
+import { ChefHat, KeyRound, Lock, Mail, Sparkles } from 'lucide-react';
+import { setPendingInviteCode } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
 const googleAuthEnabled = import.meta.env.VITE_ENABLE_GOOGLE_AUTH === 'true';
@@ -8,6 +9,7 @@ export function AuthPage() {
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -27,10 +29,19 @@ export function AuthPage() {
         });
         if (signInErr) throw signInErr;
       } else if (mode === 'signup') {
+        const cleanInvite = inviteCode.trim().toUpperCase();
+        if (cleanInvite) {
+          setPendingInviteCode(cleanInvite);
+        } else {
+          setPendingInviteCode(null);
+        }
         const { data, error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: window.location.origin },
+          options: {
+            emailRedirectTo: window.location.origin,
+            ...(cleanInvite ? { data: { invite_code: cleanInvite } } : {}),
+          },
         });
         if (signUpErr) throw signUpErr;
         if (!data.session) {
@@ -87,6 +98,24 @@ export function AuthPage() {
         </div>
 
         <div className="flex rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-1">
+          {mode === 'signup' && (
+            <label className="block space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#575148]">
+                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
+              </span>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  placeholder="Enter code to join an existing household"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                />
+              </div>
+            </label>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -102,6 +131,24 @@ export function AuthPage() {
           >
             Sign In
           </button>
+          {mode === 'signup' && (
+            <label className="block space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#575148]">
+                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
+              </span>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  placeholder="Enter code to join an existing household"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                />
+              </div>
+            </label>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -180,6 +227,24 @@ export function AuthPage() {
             </label>
           )}
 
+          {mode === 'signup' && (
+            <label className="block space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#575148]">
+                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
+              </span>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  placeholder="Enter code to join an existing household"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                />
+              </div>
+            </label>
+          )}
+
           <button
             type="submit"
             disabled={loading}
@@ -219,7 +284,25 @@ export function AuthPage() {
               <div className="border-t border-[#E4DDD0] w-full" />
             </div>
 
-            <button
+            {mode === 'signup' && (
+            <label className="block space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#575148]">
+                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
+              </span>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  placeholder="Enter code to join an existing household"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
+                />
+              </div>
+            </label>
+          )}
+
+          <button
               type="button"
               onClick={handleGoogleSignIn}
               disabled={loading}

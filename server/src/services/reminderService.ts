@@ -121,7 +121,8 @@ export async function buildMorningDigest(
     `TASKS DUE / ACTIVE (${dueTasks.length})`,
     ...(dueTasks.length > 0
       ? dueTasks.map(
-          (t) => `- [${t.category}] ${t.title}${t.due_date ? ` (due ${t.due_date})` : ''}`
+          (t) =>
+            `- [${t.category}] ${t.title}${t.assigned_to_name ? ` (@${t.assigned_to_name})` : ''}${t.due_date ? ` (due ${t.due_date})` : ''}`
         )
       : ['- No pending household tasks due today.']),
     '',
@@ -143,7 +144,10 @@ export async function buildMorningDigest(
     '',
     `*Tasks (${dueTasks.length}):*`,
     ...(dueTasks.length > 0
-      ? dueTasks.slice(0, 6).map((t) => `• ${t.title} _(${t.category})_`)
+      ? dueTasks.slice(0, 6).map(
+          (t) =>
+            `• ${t.title}${t.assigned_to_name ? ` (@${t.assigned_to_name})` : ''} _(${t.category})_`
+        )
       : ['• All caught up!']),
     '',
     `*Prep (${pendingPrepTasks.length}):*`,

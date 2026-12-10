@@ -194,6 +194,14 @@ export function ChecklistPage({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [menuOpen, openBuyItemId, addOpen]);
+
+  useEffect(() => {
+    const onQuickAdd = () => setAddOpen(true);
+    window.addEventListener('osmp:quick-add', onQuickAdd);
+    return () => window.removeEventListener('osmp:quick-add', onQuickAdd);
+  }, []);
+
+  const [sortMode, setSortMode] = useState<'default' | 'az' | 'price-desc' | 'unchecked'>('default');
   const [itemTypeFilter, setItemTypeFilter] = useState<'grocery' | 'household' | 'all'>('grocery');
   const [addItemType, setAddItemType] = useState<ChecklistItemType>('grocery');
   const [ingredientName, setIngredientName] = useState('');
@@ -405,7 +413,7 @@ export function ChecklistPage({
 
   const visibleItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
+    const filtered = items.filter((item) => {
       if (itemTypeFilter !== 'all' && item.item_type !== itemTypeFilter) {
         return false;
       }
@@ -418,7 +426,17 @@ export function ChecklistPage({
       }
       return true;
     });
-  }, [items, itemTypeFilter, activeBucket, searchQuery]);
+    if (sortMode === 'az') {
+      return [...filtered].sort((a, b) => a.ingredient_name.localeCompare(b.ingredient_name));
+    }
+    if (sortMode === 'price-desc') {
+      return [...filtered].sort((a, b) => (b.estimated_inr || 0) - (a.estimated_inr || 0));
+    }
+    if (sortMode === 'unchecked') {
+      return [...filtered].sort((a, b) => Number(a.is_checked) - Number(b.is_checked));
+    }
+    return filtered;
+  }, [items, itemTypeFilter, activeBucket, searchQuery, sortMode]);
 
   const groupedSections = useMemo(() => {
     const bucketsToRender =
@@ -1002,6 +1020,23 @@ export function ChecklistPage({
             </button>
           );
         })}
+        <div className="ml-auto w-36 shrink-0">
+          <SelectField
+            ariaLabel="Sort checklist items"
+            value={sortMode}
+            onChange={(val) =>
+              setSortMode(val as 'default' | 'az' | 'price-desc' | 'unchecked')
+            }
+            options={[
+              { value: 'default', label: 'Sort: Default' },
+              { value: 'unchecked', label: 'Unchecked First' },
+              { value: 'az', label: 'Name (A–Z)' },
+              { value: 'price-desc', label: 'Price (High–Low)' },
+            ]}
+            heightClass="h-[38px]"
+            textSizeClass="text-[12px]"
+          />
+        </div>
         </div>
       </div>
 

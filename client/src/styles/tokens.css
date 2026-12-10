@@ -283,10 +283,14 @@
 }
 
 /* Elevated popups, modals, and dropdowns stand out cleanly from the canvas */
-[data-theme="butter-burgundy"] [role="dialog"] > div,
-[data-theme="espresso-cardamom"] [role="dialog"] > div,
-[data-theme="lime-forest"] [role="dialog"] > div,
-[data-theme="gallery-orange"] [role="dialog"] > div,
+[data-theme="butter-burgundy"] [role="dialog"] > div:not([aria-hidden="true"]):not(.fixed),
+[data-theme="espresso-cardamom"] [role="dialog"] > div:not([aria-hidden="true"]):not(.fixed),
+[data-theme="lime-forest"] [role="dialog"] > div:not([aria-hidden="true"]):not(.fixed),
+[data-theme="gallery-orange"] [role="dialog"] > div:not([aria-hidden="true"]):not(.fixed),
+[data-theme="butter-burgundy"] [role="dialog"] > aside,
+[data-theme="espresso-cardamom"] [role="dialog"] > aside,
+[data-theme="lime-forest"] [role="dialog"] > aside,
+[data-theme="gallery-orange"] [role="dialog"] > aside,
 [data-theme="butter-burgundy"] .shadow-lg,
 [data-theme="espresso-cardamom"] .shadow-lg,
 [data-theme="lime-forest"] .shadow-lg,

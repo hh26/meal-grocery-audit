@@ -57,8 +57,39 @@ export interface HouseholdInfo {
   joined_at: string;
 }
 
+export interface HouseholdMember {
+  user_id: string;
+  role: 'owner' | 'member';
+  name: string;
+  email: string | null;
+  joined_at: string;
+  is_current_user: boolean;
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL?.trim() || '').replace(/\/+$/, '');
 const HOUSEHOLD_STORAGE_KEY = 'osmp_household_id';
+const PENDING_INVITE_STORAGE_KEY = 'osmp_pending_invite_code';
+
+export function getPendingInviteCode(): string | null {
+  try {
+    return window.localStorage.getItem(PENDING_INVITE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingInviteCode(code: string | null): void {
+  try {
+    const clean = code?.trim().toUpperCase();
+    if (clean) {
+      window.localStorage.setItem(PENDING_INVITE_STORAGE_KEY, clean);
+    } else {
+      window.localStorage.removeItem(PENDING_INVITE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 let authTokenProvider: (() => Promise<string | null>) | null = null;
 let onUnauthorizedHandler: (() => void) | null = null;
@@ -108,6 +139,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const householdId = getActiveHouseholdId();
   if (householdId) {
     headers['X-Household-Id'] = householdId;
+  }
+  const pendingInvite = getPendingInviteCode();
+  if (pendingInvite) {
+    headers['X-Invite-Code'] = pendingInvite;
   }
 
   const timeoutMs = url.startsWith('/api/chat') ? 30_000 : 15_000;
@@ -850,6 +885,12 @@ export const api = {
     return { task: normalizePrepTask(raw.task) };
   },
 
+  clearCompletedPrepTasks(): Promise<{ deletedCount: number }> {
+    return requestJson<{ deletedCount: number }>('/api/prep/completed', {
+      method: 'DELETE',
+    });
+  },
+
   markRecipeCooked(
     id: number,
     payload: MarkRecipeCookedInput = {},
@@ -1042,6 +1083,30 @@ export const api = {
     return requestJson<{ deleted: true; id: string }>(`/api/households/${id}`, {
       method: 'DELETE',
     });
+  },
+
+  renameHousehold(id: string, name: string): Promise<{ id: string; name: string }> {
+    return requestJson<{ id: string; name: string }>(`/api/households/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  getHouseholdMembers(id: string): Promise<{ members: HouseholdMember[] }> {
+    return requestJson<{ members: HouseholdMember[] }>(`/api/households/${id}/members`);
+  },
+
+  updateMemberName(
+    id: string,
+    name: string,
+  ): Promise<{ member: { user_id: string; name: string; email?: string } }> {
+    return requestJson<{ member: { user_id: string; name: string; email?: string } }>(
+      `/api/households/${id}/member-name`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ name }),
+      },
+    );
   },
 
   getTasks(): Promise<{ tasks: HouseholdTask[] }> {
