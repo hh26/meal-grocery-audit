@@ -47,6 +47,7 @@ import { TasksPage } from './pages/TasksPage';
 import {
   ApiError,
   api,
+  remoteApi,
   getActiveHouseholdId,
   loadCachedBootstrap,
   saveCachedBootstrap,
@@ -58,6 +59,13 @@ import {
   type HouseholdInfo,
   type HouseholdMember,
 } from './lib/api';
+import {
+  clearGuestWorkspace,
+  hasGuestWorkspaceData,
+  isGuestModeEnabled,
+  localGuestStore,
+  setGuestModeEnabled,
+} from './lib/localGuestStore';
 import {
   applyTheme,
   getStoredAmbientEnabled,
@@ -254,6 +262,8 @@ export function App() {
 
   // Auth & Household state
   const [session, setSession] = useState<Session | null>(null);
+  const [guestMode, setGuestMode] = useState<boolean>(() => isGuestModeEnabled());
+  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>('signin');
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const [passwordRecovery, setPasswordRecovery] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.location.hash.includes('type=recovery'),
@@ -329,6 +339,31 @@ export function App() {
       setOnUnauthorized(null);
     };
   }, []);
+
+  // Migrate local guest data to cloud when user signs in / signs up
+  useEffect(() => {
+    if (!session || !hasGuestWorkspaceData()) return;
+    let cancelled = false;
+    setGuestModeEnabled(false);
+    setGuestMode(false);
+    void (async () => {
+      try {
+        const res = await localGuestStore.migrateToCloud(remoteApi);
+        if (cancelled) return;
+        clearGuestWorkspace();
+        showToast(
+          `Synced local data to cloud (${res.pantryCount} pantry, ${res.checklistCount} shop, ${res.taskCount} tasks).`,
+          'success',
+        );
+        await loadAllWorkspaceData();
+      } catch {
+        // Keep local guest data intact if migration fails so nothing is lost
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
 
   const refreshHouseholds = useCallback(async () => {
     try {
@@ -524,7 +559,7 @@ export function App() {
     }
   }, []);
 
-  const canLoadData = !isSupabaseConfigured || Boolean(session);
+  const canLoadData = !isSupabaseConfigured || Boolean(session) || guestMode;
 
   const applyBootstrapPayload = useCallback((boot: BootstrapPayload) => {
     setHouseholds(boot.households);
@@ -1406,8 +1441,14 @@ export function App() {
   }
 
   async function handleSignOut() {
-    if (!supabase) return;
-    await supabase.auth.signOut();
+    if (guestMode) {
+      setGuestModeEnabled(false);
+      setGuestMode(false);
+      setAuthInitialMode('signin');
+    }
+    if (supabase && session) {
+      await supabase.auth.signOut();
+    }
     setActiveHouseholdId(null);
     setActiveHouseholdIdState(null);
     setSession(null);
@@ -1550,8 +1591,22 @@ export function App() {
     );
   }
 
-  if (isSupabaseConfigured && !session) {
-    return <AuthPage />;
+  if (isSupabaseConfigured && !session && !guestMode) {
+    return (
+      <AuthPage
+        initialMode={authInitialMode}
+        onContinueAsGuest={() => {
+          setGuestModeEnabled(true);
+          setGuestMode(true);
+        }}
+      />
+    );
+  }
+
+  function handleOpenAuthFromGuest(mode: 'signin' | 'signup' = 'signup') {
+    setGuestModeEnabled(false);
+    setGuestMode(false);
+    setAuthInitialMode(mode);
   }
 
   if (isSupabaseConfigured && session && passwordRecovery) {
@@ -1581,6 +1636,8 @@ export function App() {
       onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
       ambientEnabled={ambientEnabled}
       enabledFeatures={enabledFeatures}
+      isGuestMode={guestMode}
+      onOpenAuthFromGuest={() => handleOpenAuthFromGuest('signup')}
       rightPanel={
         enabledFeatures.copilot ? (
           <>
@@ -1895,9 +1952,14 @@ export function App() {
           themeId={themeId}
           ambientEnabled={ambientEnabled}
           enabledFeatures={enabledFeatures}
+          isGuestMode={guestMode}
           onChangeTheme={handleChangeTheme}
           onToggleAmbient={handleToggleAmbient}
           onChangeFeatures={handleChangeFeatures}
+          onUpgradeFromGuest={() => handleOpenAuthFromGuest('signup')}
+          onImportGuestBackup={async () => {
+            await loadAllWorkspaceData();
+          }}
           onClose={() => setSettingsOpen(false)}
           onSaveApiKey={handleSaveApiKey}
           onSaveReminderSettings={handleSaveReminderSettings}

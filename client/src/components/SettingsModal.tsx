@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bell, Check, KeyRound, LayoutGrid, Loader2, Palette, Settings, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Bell, Check, Download, HardDrive, KeyRound, LayoutGrid, Loader2, Palette, Settings, Smartphone, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { localGuestStore } from '../lib/localGuestStore';
+import { getLocalDateIso } from '../utils/date';
 import {
   DEFAULT_ENABLED_FEATURES,
   FEATURE_META,
@@ -29,9 +31,12 @@ interface SettingsModalProps {
   themeId: ThemeId;
   ambientEnabled: boolean;
   enabledFeatures?: EnabledFeatures;
+  isGuestMode?: boolean;
   onChangeTheme: (id: ThemeId) => void;
   onToggleAmbient: (enabled: boolean) => void;
   onChangeFeatures?: (next: EnabledFeatures) => void;
+  onUpgradeFromGuest?: () => void;
+  onImportGuestBackup?: () => Promise<void>;
   onClose: () => void;
   onSaveApiKey: (apiKey: string) => Promise<void>;
   onSaveReminderSettings?: (patch: Partial<ReminderSettings>) => Promise<void>;
@@ -44,14 +49,19 @@ export function SettingsModal({
   themeId,
   ambientEnabled,
   enabledFeatures = DEFAULT_ENABLED_FEATURES,
+  isGuestMode = false,
   onChangeTheme,
   onToggleAmbient,
   onChangeFeatures,
+  onUpgradeFromGuest,
+  onImportGuestBackup,
   onClose,
   onSaveApiKey,
   onSaveReminderSettings,
 }: SettingsModalProps) {
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'features' | 'ai' | 'reminders' | 'tips'>('theme');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'features' | 'backup' | 'ai' | 'reminders' | 'tips'>('theme');
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [keyMessage, setKeyMessage] = useState<string | null>(null);
@@ -193,6 +203,7 @@ export function SettingsModal({
             [
               { key: 'theme', label: 'Themes & Ambiance' },
               ...(onChangeFeatures ? [{ key: 'features' as const, label: 'Features' }] : []),
+              ...(isGuestMode ? [{ key: 'backup' as const, label: 'Local Backup' }] : []),
               { key: 'ai', label: 'AI Co-pilot' },
               { key: 'reminders', label: 'Reminders' },
               { key: 'tips', label: 'Tips' },
@@ -382,6 +393,110 @@ export function SettingsModal({
                   })}
                 </div>
               </div>
+            </section>
+          )}
+
+          {/* Local Backup & Cloud Upgrade Section (Guest Mode) */}
+          {activeSettingsTab === 'backup' && isGuestMode && (
+            <section className="space-y-4">
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-[#4D7C0F]" strokeWidth={1.75} />
+                <h3 className="font-display font-semibold text-[17px] text-[#1C1A17]">
+                  Local Storage &amp; Backup
+                </h3>
+              </div>
+
+              <div className="rounded-xl bg-[#FEF3C7]/70 border border-[#F5D07A] p-3.5 flex items-start gap-2.5 text-[12.5px] text-[#92400E]">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+                <p>
+                  You are using <strong>Local Mode</strong>. Clearing browser cache or site data will erase your pantry, meal plan, and tasks. Export a JSON backup or create a free cloud account to keep your data safe.
+                </p>
+              </div>
+
+              {backupMessage && (
+                <p className="text-[12.5px] text-[#365314] bg-[#ECFCCB] border border-[#BEF264] rounded-lg px-3 py-2">
+                  {backupMessage}
+                </p>
+              )}
+              {backupError && (
+                <p className="text-[12.5px] text-[#991B1B] bg-[#FEE2E2] border border-[#FCA5A5] rounded-lg px-3 py-2">
+                  {backupError}
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setBackupError(null);
+                    try {
+                      const json = await localGuestStore.exportBackupJson();
+                      const blob = new Blob([json], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `onestopmealprep-backup-${getLocalDateIso()}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setBackupMessage('Downloaded JSON backup file.');
+                    } catch (err) {
+                      setBackupError(err instanceof Error ? err.message : 'Export failed.');
+                    }
+                  }}
+                  className="h-10 px-3.5 rounded-xl bg-[#FAF7F2] hover:bg-[#F2ECE1] border border-[#D0C6B4] text-[#1C1A17] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Download className="w-4 h-4 text-[#4D7C0F]" />
+                  <span>Export JSON Backup</span>
+                </button>
+
+                <label className="h-10 px-3.5 rounded-xl bg-[#FAF7F2] hover:bg-[#F2ECE1] border border-[#D0C6B4] text-[#1C1A17] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                  <Upload className="w-4 h-4 text-[#4D7C0F]" />
+                  <span>Restore from JSON</span>
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setBackupError(null);
+                      setBackupMessage(null);
+                      try {
+                        const text = await file.text();
+                        await localGuestStore.importBackupJson(text);
+                        if (onImportGuestBackup) await onImportGuestBackup();
+                        setBackupMessage('Restored local kitchen backup successfully!');
+                      } catch (err) {
+                        setBackupError(err instanceof Error ? err.message : 'Invalid backup file.');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              {onUpgradeFromGuest && (
+                <div className="pt-3 border-t border-[#E4DDD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[13.5px] font-semibold text-[#1C1A17]">
+                      Sign Up &amp; Save to Cloud
+                    </p>
+                    <p className="text-[12px] text-[#6B6358]">
+                      Migrate your local pantry, shop list, and tasks to a synced account.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onUpgradeFromGuest();
+                    }}
+                    className="h-9 px-4 rounded-lg bg-[#4D7C0F] hover:bg-[#3F6212] text-[#FAF7F2] text-[13px] font-medium shrink-0 transition-colors"
+                  >
+                    Sign Up &amp; Sync
+                  </button>
+                </div>
+              )}
             </section>
           )}
 

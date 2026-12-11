@@ -1,3 +1,4 @@
+import { isGuestModeEnabled, localGuestStore } from './localGuestStore';
 import type {
   AddChecklistItemInput,
   ChatAction,
@@ -443,7 +444,7 @@ export function saveCachedBootstrap(payload: BootstrapPayload): void {
   }
 }
 
-export const api = {
+export const remoteApi = {
   async getBootstrap(): Promise<BootstrapPayload> {
     const raw = await requestJson<{
       activeHouseholdId: string;
@@ -1190,3 +1191,15 @@ export const api = {
     );
   },
 };
+
+export const api: typeof remoteApi = new Proxy(remoteApi, {
+  get(target, prop, receiver) {
+    if (isGuestModeEnabled() && typeof prop === 'string' && prop in localGuestStore) {
+      const fn = (localGuestStore as Record<string, unknown>)[prop];
+      if (typeof fn === 'function') {
+        return (...args: unknown[]) => fn.apply(localGuestStore, args);
+      }
+    }
+    return Reflect.get(target, prop, receiver);
+  },
+});

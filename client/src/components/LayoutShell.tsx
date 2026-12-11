@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ChefHat,
   Flame,
+  HardDrive,
   Home,
   Loader2,
   LogOut,
@@ -49,6 +50,8 @@ interface LayoutShellProps {
   onSignOut?: () => void;
   ambientEnabled?: boolean;
   enabledFeatures?: EnabledFeatures;
+  isGuestMode?: boolean;
+  onOpenAuthFromGuest?: () => void;
   rightPanel?: ReactNode;
   children: ReactNode;
 }
@@ -89,6 +92,8 @@ export function LayoutShell({
   onSignOut,
   ambientEnabled = true,
   enabledFeatures = DEFAULT_ENABLED_FEATURES,
+  isGuestMode = false,
+  onOpenAuthFromGuest,
   rightPanel,
   children,
 }: LayoutShellProps) {
@@ -231,6 +236,18 @@ export function LayoutShell({
             </button>
           )}
 
+          {isGuestMode ? (
+            <button
+              type="button"
+              onClick={onOpenAuthFromGuest}
+              title="Local Mode — data is saved on this device only. Click to Sign Up & Sync to Cloud."
+              className="h-9 px-2.5 rounded-lg bg-[#FEF3C7] border border-[#F5D07A] hover:border-[#B45309] text-[#92400E] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <HardDrive className="w-3.5 h-3.5 text-[#B45309]" strokeWidth={1.75} />
+              <span className="text-[12px] font-medium">Local Mode</span>
+              <span className="hidden lg:inline text-[11px] opacity-80">· Sign up</span>
+            </button>
+          ) : (
           <button
             type="button"
             onClick={onOpenHousehold}
@@ -243,6 +260,7 @@ export function LayoutShell({
               {householdName || 'Household'}
             </span>
           </button>
+          )}
 
           <button
             type="button"

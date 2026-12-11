@@ -1,12 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import { ChefHat, KeyRound, Lock, Mail, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChefHat, HardDrive, KeyRound, Lock, Mail, Sparkles } from 'lucide-react';
 import { setPendingInviteCode } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
 const googleAuthEnabled = import.meta.env.VITE_ENABLE_GOOGLE_AUTH === 'true';
 
-export function AuthPage() {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
+interface AuthPageProps {
+  onContinueAsGuest?: () => void;
+  initialMode?: 'signin' | 'signup' | 'forgot';
+}
+
+export function AuthPage({ onContinueAsGuest, initialMode = 'signin' }: AuthPageProps) {
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -98,24 +103,6 @@ export function AuthPage() {
         </div>
 
         <div className="flex rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-1">
-          {mode === 'signup' && (
-            <label className="block space-y-1.5">
-              <span className="text-[12.5px] font-medium text-[#575148]">
-                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
-              </span>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  placeholder="Enter code to join an existing household"
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-                />
-              </div>
-            </label>
-          )}
-
           <button
             type="button"
             onClick={() => {
@@ -131,24 +118,6 @@ export function AuthPage() {
           >
             Sign In
           </button>
-          {mode === 'signup' && (
-            <label className="block space-y-1.5">
-              <span className="text-[12.5px] font-medium text-[#575148]">
-                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
-              </span>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  placeholder="Enter code to join an existing household"
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-                />
-              </div>
-            </label>
-          )}
-
           <button
             type="button"
             onClick={() => {
@@ -284,24 +253,6 @@ export function AuthPage() {
               <div className="border-t border-[#E4DDD0] w-full" />
             </div>
 
-            {mode === 'signup' && (
-            <label className="block space-y-1.5">
-              <span className="text-[12.5px] font-medium text-[#575148]">
-                Household Invite Code <span className="text-[#6B6358] font-normal">(optional)</span>
-              </span>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-[#6B6358] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  placeholder="Enter code to join an existing household"
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#D0C6B4] bg-[#FFFFFF] font-mono-data text-[13.5px] text-[#1C1A17] focus:border-[#4D7C0F] focus:outline-none"
-                />
-              </div>
-            </label>
-          )}
-
           <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -312,6 +263,26 @@ export function AuthPage() {
               <span>Continue with Google</span>
             </button>
           </>
+        )}
+
+        {onContinueAsGuest && (
+          <div className="pt-2 border-t border-[#E4DDD0] space-y-2.5">
+            <button
+              type="button"
+              onClick={onContinueAsGuest}
+              disabled={loading}
+              className="w-full h-10 rounded-xl bg-[#FAF7F2] hover:bg-[#F2ECE1] border border-[#D0C6B4] text-[#1C1A17] text-[13.5px] font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+            >
+              <HardDrive className="w-4 h-4 text-[#4D7C0F]" />
+              <span>Continue without an account (Local Mode)</span>
+            </button>
+            <div className="rounded-xl bg-[#FEF3C7]/60 border border-[#F5D07A] px-3 py-2 flex items-start gap-2 text-[11.5px] text-[#92400E] leading-relaxed">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#B45309]" />
+              <span>
+                <strong>Local-only storage:</strong> Clearing browser cache or site data will erase your kitchen data. You can export a JSON backup or sign up to sync to the cloud anytime in Settings.
+              </span>
+            </div>
+          </div>
         )}
 
         <p className="text-[11.5px] text-[#6B6358] text-center leading-relaxed">
